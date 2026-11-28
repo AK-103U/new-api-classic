@@ -97,6 +97,20 @@ function renderLogs(props: Parameters<typeof Fixture>[0] = {}) {
   )
 }
 
+it('marks a mobile log when a request plugin changed the request', () => {
+  renderLogs({
+    logs: [
+      {
+        ...log,
+        other: JSON.stringify({
+          request_plugins: [{ plugin: 'filter', stage: 'request', masked: 1 }],
+        }),
+      },
+    ],
+  })
+  expect(screen.getByText('Processed')).toBeVisible()
+})
+
 it('shows model mismatch evidence when tapping the mobile model badge', async () => {
   const user = userEvent.setup()
   renderLogs({

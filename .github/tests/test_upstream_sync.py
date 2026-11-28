@@ -216,7 +216,7 @@ class UpstreamSyncTests(unittest.TestCase):
                 self.assertIn(self.state()["upstream_rev"], self.summary())
 
     def test_backend_prepares_embed_and_checks_all_modules_without_a_workspace(self):
-        for module in ("relaykit", "tokenkit"):
+        for module in ("relaykit", "tokenkit", "pluginkit"):
             (self.runner / module).mkdir()
         stub = self.bin / "go"
         stub.write_text(
@@ -244,7 +244,7 @@ class UpstreamSyncTests(unittest.TestCase):
                 self.assertEqual(result.returncode, exit_code, result.stderr)
                 self.assertEqual(
                     [json.loads(line) for line in calls.read_text().splitlines()],
-                    [[module, ["build", "./..."]] for module in (".", "relaykit", "tokenkit")],
+                    [[module, ["build", "./..."]] for module in (".", "relaykit", "tokenkit", "pluginkit")],
                 )
 
     def test_conflict_notification_failure_preserves_the_conflict_diagnosis(self):

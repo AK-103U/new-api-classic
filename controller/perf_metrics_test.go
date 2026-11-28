@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -31,10 +33,12 @@ func TestPerfMetricsSummaryGroupFilter(t *testing.T) {
 			oldDB, oldPath, oldMaster, oldRedis := model.DB, common.SQLitePath, common.IsMasterNode, common.RedisEnabled
 			oldMain, oldLog := common.MainDatabaseType(), common.LogDatabaseType()
 			oldGroups := ratio_setting.GroupRatio2JSONString()
+			oldUsable := setting.UserUsableGroups2JSONString()
 			t.Cleanup(func() {
 				model.DB, common.SQLitePath, common.IsMasterNode, common.RedisEnabled = oldDB, oldPath, oldMaster, oldRedis
 				common.SetDatabaseTypes(oldMain, oldLog)
 				require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldGroups))
+				require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(oldUsable))
 			})
 			common.IsMasterNode, common.RedisEnabled = false, false
 			if dialect.kind == "sqlite" {
@@ -49,6 +53,8 @@ func TestPerfMetricsSummaryGroupFilter(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, connection.Close()) })
 			require.NoError(t, db.AutoMigrate(&model.PerfMetric{}))
 			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"premium":2,"unused":1}`))
+
+			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","auto":"Auto","unused":"Unused"}`))
 
 			versionQuery := "SELECT version()"
 			if dialect.kind == "sqlite" {
@@ -69,18 +75,21 @@ func TestPerfMetricsSummaryGroupFilter(t *testing.T) {
 			}).Error)
 
 			for _, tc := range []struct {
-				name    string
-				group   string
-				want    *perfmetrics.Summary
-				history bool
+				name      string
+				userGroup string
+				group     string
+				want      *perfmetrics.Summary
+				history   bool
 			}{
-				{"all configured groups", "", &perfmetrics.Summary{SuccessRate: 80, AvgLatencyMs: 1600, AvgTps: 14}, true},
-				{"default only", "default", &perfmetrics.Summary{SuccessRate: 100, AvgLatencyMs: 1000, AvgTps: 10}, true},
-				{"premium failures stay isolated", "premium", &perfmetrics.Summary{SuccessRate: 0, AvgLatencyMs: 3000, AvgTps: 0}, false},
-				{"auto only", "auto", &perfmetrics.Summary{SuccessRate: 100, AvgLatencyMs: 2000, AvgTps: 20}, false},
-				{"configured group without samples", "unused", nil, false},
-				{"inactive group is not exposed", "inactive", nil, false},
-				{"unknown group never falls back to all", "unknown", nil, false},
+				{"all groups usable by premium", "premium", "", &perfmetrics.Summary{SuccessRate: 80, AvgLatencyMs: 1600, AvgTps: 14}, true},
+				{"default only", "", "default", &perfmetrics.Summary{SuccessRate: 100, AvgLatencyMs: 1000, AvgTps: 10}, true},
+				{"anonymous cannot select premium", "", "premium", nil, false},
+				{"ordinary user cannot select premium", "default", "premium", nil, false},
+				{"premium failures stay isolated", "premium", "premium", &perfmetrics.Summary{SuccessRate: 0, AvgLatencyMs: 3000, AvgTps: 0}, false},
+				{"auto only", "", "auto", &perfmetrics.Summary{SuccessRate: 100, AvgLatencyMs: 2000, AvgTps: 20}, false},
+				{"configured group without samples", "", "unused", nil, false},
+				{"inactive group is not exposed", "", "inactive", nil, false},
+				{"unknown group never falls back to all", "", "unknown", nil, false},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					params := url.Values{"hours": {"24"}, "recent_model": {"group-filter-model", "group-filter-idle"}}
@@ -90,6 +99,7 @@ func TestPerfMetricsSummaryGroupFilter(t *testing.T) {
 					recorder := httptest.NewRecorder()
 					ctx, _ := gin.CreateTestContext(recorder)
 					ctx.Request = httptest.NewRequest(http.MethodGet, "/api/perf-metrics/summary?"+params.Encode(), nil)
+					common.SetContextKey(ctx, constant.ContextKeyUserGroup, tc.userGroup)
 					GetPerfMetricsSummary(ctx)
 					require.Equal(t, http.StatusOK, recorder.Code)
 					var response struct {
