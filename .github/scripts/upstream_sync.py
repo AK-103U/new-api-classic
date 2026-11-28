@@ -89,7 +89,7 @@ def build_backend():
     Path("web/dist").mkdir(parents=True, exist_ok=True)
     Path("web/dist/index.html").touch()
     failed = False
-    for module in (".", "relaykit", "tokenkit"):
+    for module in (".", "relaykit", "tokenkit", "pluginkit"):
         print(f"::group::Build {module}", flush=True)
         result = subprocess.run(
             ["go", "build", "./..."], cwd=module,

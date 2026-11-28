@@ -75,6 +75,7 @@ import type { LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
 import { LogCostDisplay } from '../log-cost-display'
 import { ModelBadge } from '../model-badge'
+import { RequestPluginLogMarker } from '../request-plugin-record'
 import { StreamTpsCell } from '../timing-metrics-cell'
 import { useUsageLogsContext } from '../usage-logs-provider'
 
@@ -174,7 +175,7 @@ function buildTypeDetailSegments(
     return showUnit ? `${text}/M` : text
   }
   const isTieredExpr = other.billing_mode === 'tiered_expr'
-  const tieredSummary = getTieredBillingSummary(other)
+  const tieredSummary = getTieredBillingSummary(other, log.model_name)
   if (isTieredExpr && other.is_task) {
     const tiers = parseTaskTiersFromExpr(
       decodeBillingExprB64(other.expr_b64),
@@ -230,11 +231,11 @@ function buildTypeDetailSegments(
           ].includes(entry.field)
         )
         .map((entry) => {
-          return formatPriceCompact(entry.price)
+          return `${t(entry.shortLabel)} ${formatPrice(entry.price)}`
         })
       if (cacheEntries.length > 0) {
         segments.push({
-          text: `${t('Cache')} ${formatPriceList(cacheEntries, false)}`,
+          text: cacheEntries.join(' · '),
           muted: true,
         })
       }
@@ -692,15 +693,19 @@ export function useCommonLogsColumns(
         const log = row.original
         if (!isDisplayableLogType(log.type) || !log.model_name) return null
         const modelInfo = formatModelName(log)
+        const requestPlugins = parseLogOther(log.other)?.request_plugins
 
         return (
-          <div className='flex max-w-[210px] items-center'>
+          <div className='flex max-w-[210px] flex-col items-start gap-0.5'>
             <ModelBadge
               modelName={modelInfo.name}
               actualModel={modelInfo.actualModel}
               responseModel={modelInfo.responseModel}
               className='text-foreground h-6 border-0 bg-transparent px-0 py-0 text-xs font-normal shadow-none'
             />
+            {requestPlugins?.length ? (
+              <RequestPluginLogMarker items={requestPlugins} />
+            ) : null}
           </div>
         )
       },

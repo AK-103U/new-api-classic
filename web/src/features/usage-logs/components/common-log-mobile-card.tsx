@@ -39,6 +39,7 @@ import {
   isTimingLogType,
 } from '../lib/utils'
 import { ModelBadge, ResponseModelDetails } from './model-badge'
+import { RequestPluginLogMarker } from './request-plugin-record'
 import { StreamTpsCell, TimingMetricsCell } from './timing-metrics-cell'
 import { useUsageLogsContext } from './usage-logs-provider'
 
@@ -153,6 +154,9 @@ export function CommonLogMobileCard<TData>(props: {
               wrapText
               onInspect={() => setSelectedField('model')}
             />
+            {other?.request_plugins?.length ? (
+              <RequestPluginLogMarker items={other.request_plugins} />
+            ) : null}
           </div>
         )}
         {fields.cost.visible && costCell && (
