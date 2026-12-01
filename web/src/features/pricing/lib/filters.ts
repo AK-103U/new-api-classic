@@ -62,6 +62,24 @@ export function filterBySearch(
   )
 }
 
+function matchesVendor(model: PricingModel, vendor: string): boolean {
+  return vendor === FILTER_ALL || model.vendor_name === vendor
+}
+
+function matchesGroup(model: PricingModel, group: string): boolean {
+  return group === FILTER_ALL || (model.enable_groups?.includes(group) ?? false)
+}
+
+function matchesEndpointType(
+  model: PricingModel,
+  endpointType: string
+): boolean {
+  return (
+    endpointType === ENDPOINT_TYPES.ALL ||
+    (model.supported_endpoint_types?.includes(endpointType) ?? false)
+  )
+}
+
 /**
  * Filter models by vendor
  */
@@ -70,7 +88,7 @@ export function filterByVendor(
   vendor: string
 ): PricingModel[] {
   if (vendor === FILTER_ALL) return models
-  return models.filter((m) => m.vendor_name === vendor)
+  return models.filter((m) => matchesVendor(m, vendor))
 }
 
 /**
@@ -81,7 +99,7 @@ export function filterByGroup(
   group: string
 ): PricingModel[] {
   if (group === FILTER_ALL) return models
-  return models.filter((m) => m.enable_groups?.includes(group))
+  return models.filter((m) => matchesGroup(m, group))
 }
 
 /** Pricing category of the active configuration, shared by filters and counts. */
@@ -137,9 +155,93 @@ export function filterByEndpointType(
   endpointType: string
 ): PricingModel[] {
   if (endpointType === ENDPOINT_TYPES.ALL) return models
-  return models.filter((m) =>
-    m.supported_endpoint_types?.includes(endpointType)
-  )
+  return models.filter((m) => matchesEndpointType(m, endpointType))
+}
+
+export type PricingFacetFilters = {
+  vendor: string
+  group: string
+  quotaType: string
+  endpointType: string
+}
+
+export type PricingFacetCounts = {
+  platformTotal: number
+  quotaTotal: number
+  endpointTotal: number
+  vendors: Map<string, number>
+  groups: Map<string, number>
+  quotas: Record<Exclude<QuotaTypeOption, 'all'>, number>
+  endpoints: Map<string, number>
+}
+
+/**
+ * Compute exclude-self facet totals and option counts across all four filter dimensions.
+ */
+export function getPricingFacetCounts(
+  models: PricingModel[],
+  filters: PricingFacetFilters
+): PricingFacetCounts {
+  const vendors = new Map<string, number>()
+  const groups = new Map<string, number>()
+  const endpoints = new Map<string, number>()
+  const quotas: Record<Exclude<QuotaTypeOption, 'all'>, number> = {
+    token: 0,
+    request: 0,
+    task: 0,
+  }
+  let platformTotal = 0
+  let quotaTotal = 0
+  let endpointTotal = 0
+
+  for (const model of models) {
+    const quotaType = getModelQuotaType(model)
+    const matchVendor = matchesVendor(model, filters.vendor)
+    const matchGroup = matchesGroup(model, filters.group)
+    const matchQuota =
+      filters.quotaType === QUOTA_TYPES.ALL || quotaType === filters.quotaType
+    const matchEndpoint = matchesEndpointType(model, filters.endpointType)
+
+    if (matchGroup && matchQuota && matchEndpoint) {
+      platformTotal++
+      if (model.vendor_name) {
+        vendors.set(
+          model.vendor_name,
+          (vendors.get(model.vendor_name) ?? 0) + 1
+        )
+      }
+    }
+
+    if (matchVendor && matchQuota && matchEndpoint) {
+      for (const group of new Set(model.enable_groups ?? [])) {
+        groups.set(group, (groups.get(group) ?? 0) + 1)
+      }
+    }
+
+    if (matchVendor && matchGroup && matchEndpoint) {
+      quotaTotal++
+      if (quotaType) {
+        quotas[quotaType]++
+      }
+    }
+
+    if (matchVendor && matchGroup && matchQuota) {
+      endpointTotal++
+      for (const endpoint of new Set(model.supported_endpoint_types ?? [])) {
+        endpoints.set(endpoint, (endpoints.get(endpoint) ?? 0) + 1)
+      }
+    }
+  }
+
+  return {
+    platformTotal,
+    quotaTotal,
+    endpointTotal,
+    vendors,
+    groups,
+    quotas,
+    endpoints,
+  }
 }
 
 type SortPriceKind = 'input' | 'output' | 'request'

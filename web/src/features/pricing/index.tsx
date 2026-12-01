@@ -59,7 +59,6 @@ export function Pricing() {
     groupFilter,
     quotaTypeFilter,
     endpointTypeFilter,
-    tagFilter,
     tokenUnit,
     viewMode,
     showRechargePrice,
@@ -69,14 +68,12 @@ export function Pricing() {
     setGroupFilter,
     setQuotaTypeFilter,
     setEndpointTypeFilter,
-    setTagFilter,
     setTokenUnit,
     setViewMode,
     setShowRechargePrice,
     filteredModels,
     hasActiveFilters,
     activeFilterCount,
-    availableTags,
     clearFilters,
     clearSearch,
   } = useFilters(models || [], modelOrder)
@@ -149,10 +146,8 @@ export function Pricing() {
   if (isLoading) {
     return (
       <PublicLayout showMainContainer={false}>
-        <div className='mx-auto flex h-[100dvh] w-full max-w-[1800px] flex-col overflow-hidden px-3 pt-20 pb-4 sm:px-6 sm:pb-6 xl:px-8'>
-          <div className='min-h-0 flex-1 overflow-hidden'>
-            <LoadingSkeleton viewMode={viewMode} />
-          </div>
+        <div className='mx-auto w-full max-w-[1800px] px-3 pt-20 pb-8 sm:px-6 sm:pb-10 xl:px-8'>
+          <LoadingSkeleton viewMode={viewMode} />
         </div>
       </PublicLayout>
     )
@@ -160,71 +155,57 @@ export function Pricing() {
 
   return (
     <PublicLayout showMainContainer={false}>
-      <PageTransition className='mx-auto flex h-[100dvh] w-full max-w-[1800px] flex-col overflow-hidden px-3 pt-20 pb-4 sm:px-6 sm:pb-6 xl:px-8'>
-        <div className='grid min-h-0 flex-1 gap-4 overflow-hidden xl:grid-cols-[280px_minmax(0,1fr)]'>
-          <PricingSidebar
+      <PageTransition className='mx-auto flex w-full max-w-[1800px] flex-col gap-4 px-3 pt-20 pb-8 sm:px-6 sm:pb-10 xl:px-8'>
+        <PricingSidebar
+          quotaTypeFilter={quotaTypeFilter}
+          endpointTypeFilter={endpointTypeFilter}
+          vendorFilter={vendorFilter}
+          groupFilter={groupFilter}
+          onQuotaTypeChange={setQuotaTypeFilter}
+          onEndpointTypeChange={setEndpointTypeFilter}
+          onVendorChange={setVendorFilter}
+          onGroupChange={setGroupFilter}
+          vendors={vendors || []}
+          groups={availableGroups}
+          groupRatios={groupRatio}
+          models={models || []}
+          className='hidden md:block'
+        />
+
+        <main className='flex min-w-0 flex-col gap-4'>
+          <PricingToolbar
+            filteredCount={filteredModels.length}
+            totalCount={models?.length}
+            searchQuery={searchInput}
+            onSearchChange={setSearchInput}
+            onSearchClear={clearSearch}
+            sortBy={sortBy}
+            onSortChange={setSortBy}
+            tokenUnit={tokenUnit}
+            onTokenUnitChange={setTokenUnit}
+            showRechargePrice={showRechargePrice}
+            onRechargePriceChange={setShowRechargePrice}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
             quotaTypeFilter={quotaTypeFilter}
             endpointTypeFilter={endpointTypeFilter}
             vendorFilter={vendorFilter}
             groupFilter={groupFilter}
-            tagFilter={tagFilter}
             onQuotaTypeChange={setQuotaTypeFilter}
             onEndpointTypeChange={setEndpointTypeFilter}
             onVendorChange={setVendorFilter}
             onGroupChange={setGroupFilter}
-            onTagChange={setTagFilter}
             vendors={vendors || []}
             groups={availableGroups}
             groupRatios={groupRatio}
-            tags={availableTags}
             models={models || []}
             hasActiveFilters={hasActiveFilters}
+            activeFilterCount={activeFilterCount}
             onClearFilters={clearFilters}
-            className='hover-scrollbar hidden h-full max-h-none overflow-y-auto self-stretch rounded-xl xl:block'
           />
 
-          <main className='flex min-h-0 flex-1 flex-col gap-4 overflow-hidden'>
-            <div className='flex-shrink-0'>
-              <PricingToolbar
-                filteredCount={filteredModels.length}
-                totalCount={models?.length}
-                searchQuery={searchInput}
-                onSearchChange={setSearchInput}
-                onSearchClear={clearSearch}
-                sortBy={sortBy}
-                onSortChange={setSortBy}
-                tokenUnit={tokenUnit}
-                onTokenUnitChange={setTokenUnit}
-                showRechargePrice={showRechargePrice}
-                onRechargePriceChange={setShowRechargePrice}
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
-                quotaTypeFilter={quotaTypeFilter}
-                endpointTypeFilter={endpointTypeFilter}
-                vendorFilter={vendorFilter}
-                groupFilter={groupFilter}
-                tagFilter={tagFilter}
-                onQuotaTypeChange={setQuotaTypeFilter}
-                onEndpointTypeChange={setEndpointTypeFilter}
-                onVendorChange={setVendorFilter}
-                onGroupChange={setGroupFilter}
-                onTagChange={setTagFilter}
-                vendors={vendors || []}
-                groups={availableGroups}
-                groupRatios={groupRatio}
-                tags={availableTags}
-                models={models || []}
-                hasActiveFilters={hasActiveFilters}
-                activeFilterCount={activeFilterCount}
-                onClearFilters={clearFilters}
-              />
-            </div>
-
-            <div className='pricing-view-container min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'>
-              {renderPricingContent()}
-            </div>
-          </main>
-        </div>
+          <div className='pricing-view-container'>{renderPricingContent()}</div>
+        </main>
 
         {selectedModel && (
           <ModelDetailsDrawer

@@ -40,7 +40,6 @@ function toolbarProps(): PricingToolbarProps {
     endpointTypeFilter: 'all',
     vendorFilter: 'all',
     groupFilter: 'all',
-    tagFilter: 'all',
     onSortChange: vi.fn(),
     onTokenUnitChange: vi.fn(),
     onRechargePriceChange: vi.fn(),
@@ -49,11 +48,9 @@ function toolbarProps(): PricingToolbarProps {
     onEndpointTypeChange: vi.fn(),
     onVendorChange: vi.fn(),
     onGroupChange: vi.fn(),
-    onTagChange: vi.fn(),
     vendors: [],
     groups: ['default', 'premium'],
     groupRatios: { default: 1, premium: 3 },
-    tags: [],
     models: [],
     hasActiveFilters: false,
     activeFilterCount: 0,
@@ -213,20 +210,25 @@ describe('pricing controls', () => {
         expect(filterByQuotaType(models, quotaType)).toEqual(
           included ? [model] : []
         )
-        expect(
-          screen.getByRole('button', {
-            name: new RegExp(`^${label}\\s*${included ? 1 : 0}$`),
-          })
-        ).toBeVisible()
+        const button = screen.queryByRole('button', {
+          name: new RegExp(`^${label}\\s*\\d+$`),
+        })
+        if (included) {
+          expect(button).toHaveAccessibleName(new RegExp(`^${label}\\s*1$`))
+          expect(button).toBeVisible()
+        } else {
+          expect(button).toBeNull()
+        }
       }
       expect(filterByQuotaType(models, 'all')).toEqual([model])
+      const quotaGroup = screen.getByRole('group', { name: 'Pricing Type' })
       expect(
-        screen.getByRole('button', { name: /^All Models\s*1$/ })
+        within(quotaGroup).getByRole('button', { name: /^All\s*1$/ })
       ).toBeVisible()
     }
   )
 
-  it('counts each model once per filter and updates counts when the catalog changes', () => {
+  it('counts each model once per filter and hides zero-count options when the catalog changes', () => {
     const props = toolbarProps()
     const base: PricingModel = {
       id: 1,
@@ -265,43 +267,278 @@ describe('pricing controls', () => {
         { id: 1, name: 'Vendor A' },
         { id: 2, name: 'Vendor B' },
       ],
-      tags: ['Chat', 'Image', 'Video'],
     }
     const { rerender } = render(
       <PricingSidebar {...sidebarProps} models={models} />
     )
 
+    const platformGroup = screen.getByRole('group', { name: 'Platform' })
+    const endpointGroup = screen.getByRole('group', { name: 'Endpoint Type' })
+    const quotaGroup = screen.getByRole('group', { name: 'Pricing Type' })
+
     expect(
-      screen.getByRole('button', { name: /^All Vendors\s*3$/ })
-    ).toBeVisible()
-    expect(screen.getByRole('button', { name: /^Vendor A\s*2$/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^Vendor B\s*1$/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^Chat\s*2$/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^Chat\s*1$/ })).toBeVisible()
-    expect(
-      screen.getByRole('button', { name: /^Token-based\s*1$/ })
+      within(platformGroup).getByRole('button', { name: /^All\s*3$/ })
     ).toBeVisible()
     expect(
-      screen.getByRole('button', { name: /^Per Request\s*1$/ })
+      within(platformGroup).getByRole('button', { name: /^Vendor A\s*2$/ })
     ).toBeVisible()
     expect(
-      screen.getByRole('button', { name: /^Task billing\s*1$/ })
+      within(platformGroup).getByRole('button', { name: /^Vendor B\s*1$/ })
+    ).toBeVisible()
+    expect(
+      within(endpointGroup).getByRole('button', { name: /^Chat\s*1$/ })
+    ).toBeVisible()
+    expect(
+      within(quotaGroup).getByRole('button', { name: /^Token-based\s*1$/ })
+    ).toBeVisible()
+    expect(
+      within(quotaGroup).getByRole('button', { name: /^Per Request\s*1$/ })
+    ).toBeVisible()
+    expect(
+      within(quotaGroup).getByRole('button', { name: /^Task billing\s*1$/ })
     ).toBeVisible()
 
     rerender(<PricingSidebar {...sidebarProps} models={[models[1]]} />)
     expect(
-      screen.getByRole('button', { name: /^All Vendors\s*1$/ })
-    ).toBeVisible()
-    expect(screen.getByRole('button', { name: /^Vendor A\s*1$/ })).toBeVisible()
-    expect(screen.queryByRole('button', { name: /^Vendor B\s*1$/ })).toBeNull()
-    expect(screen.getByRole('button', { name: /^Chat\s*1$/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^Chat\s*0$/ })).toBeVisible()
-    expect(
-      screen.getByRole('button', { name: /^Token-based\s*0$/ })
+      within(platformGroup).getByRole('button', { name: /^All\s*1$/ })
     ).toBeVisible()
     expect(
-      screen.getByRole('button', { name: /^Task billing\s*0$/ })
+      within(platformGroup).getByRole('button', { name: /^Vendor A\s*1$/ })
     ).toBeVisible()
+    expect(
+      within(platformGroup).queryByRole('button', { name: /^Vendor B/ })
+    ).toBeNull()
+    expect(
+      within(endpointGroup).getByRole('button', { name: /^Image\s*1$/ })
+    ).toBeVisible()
+    expect(
+      within(endpointGroup).queryByRole('button', { name: /^Chat\s*\d+$/ })
+    ).toBeNull()
+    expect(
+      within(quotaGroup).getByRole('button', { name: /^Per Request\s*1$/ })
+    ).toBeVisible()
+    expect(
+      within(quotaGroup).queryByRole('button', { name: /^Token-based/ })
+    ).toBeNull()
+    expect(
+      within(quotaGroup).queryByRole('button', { name: /^Task billing/ })
+    ).toBeNull()
+  })
+
+  it('cross-filters dimensions via exclude-self counts while preserving conflicting active selections', () => {
+    const props = toolbarProps()
+    const models: PricingModel[] = [
+      {
+        id: 1,
+        model_name: 'gpt-chat',
+        vendor_name: 'OpenAI',
+        quota_type: 0,
+        model_ratio: 1,
+        completion_ratio: 1,
+        enable_groups: ['default', 'vip'],
+        supported_endpoint_types: ['openai', 'openai-response'],
+      },
+      {
+        id: 2,
+        model_name: 'claude-chat',
+        vendor_name: 'Anthropic',
+        quota_type: 0,
+        model_ratio: 1,
+        completion_ratio: 1,
+        enable_groups: ['vip'],
+        supported_endpoint_types: ['anthropic'],
+      },
+      {
+        id: 3,
+        model_name: 'gpt-image',
+        vendor_name: 'OpenAI',
+        quota_type: 1,
+        model_ratio: 1,
+        completion_ratio: 1,
+        enable_groups: ['default'],
+        supported_endpoint_types: ['image-generation'],
+      },
+    ]
+    const baseProps = {
+      ...props,
+      vendors: [
+        { id: 1, name: 'OpenAI' },
+        { id: 2, name: 'Anthropic' },
+        { id: 3, name: 'UnusedVendor' },
+      ],
+      groups: ['default', 'vip', 'empty-group'],
+      groupRatios: { default: 1, vip: 2, 'empty-group': 3 },
+      models,
+    }
+
+    const { rerender } = render(<PricingSidebar {...baseProps} />)
+
+    const platformGroup = screen.getByRole('group', { name: 'Platform' })
+    const groupRow = screen.getByRole('group', { name: 'Groups' })
+    const quotaGroup = screen.getByRole('group', { name: 'Pricing Type' })
+    const endpointGroup = screen.getByRole('group', { name: 'Endpoint Type' })
+
+    // Initially hides zero-count vendors, groups, pricing types, and endpoints.
+    expect(
+      within(platformGroup).queryByRole('button', { name: /UnusedVendor/ })
+    ).toBeNull()
+    expect(
+      within(groupRow).queryByRole('button', { name: /empty-group/ })
+    ).toBeNull()
+    expect(
+      within(endpointGroup).queryByRole('button', { name: /^Video/ })
+    ).toBeNull()
+
+    // Selecting Platform=Anthropic narrows Groups, Pricing Type, and Endpoint Type,
+    // while keeping OpenAI in Platform so users can switch platforms directly.
+    rerender(<PricingSidebar {...baseProps} vendorFilter='Anthropic' />)
+    expect(
+      within(platformGroup).getByRole('button', { name: /^OpenAI\s*2$/ })
+    ).toBeVisible()
+    expect(
+      within(platformGroup).getByRole('button', { name: /^Anthropic\s*1$/ })
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(within(groupRow).getByRole('button', { name: /vip/ })).toBeVisible()
+    expect(
+      within(groupRow).queryByRole('button', { name: /default/ })
+    ).toBeNull()
+    expect(
+      within(quotaGroup).getByRole('button', { name: /^All\s*1$/ })
+    ).toBeVisible()
+    expect(
+      within(quotaGroup).getByRole('button', { name: /^Token-based\s*1$/ })
+    ).toBeVisible()
+    expect(
+      within(quotaGroup).queryByRole('button', { name: /^Per Request/ })
+    ).toBeNull()
+    expect(
+      within(endpointGroup).getByRole('button', { name: /^Anthropic\s*1$/ })
+    ).toBeVisible()
+    expect(
+      within(endpointGroup).queryByRole('button', { name: /^Chat/ })
+    ).toBeNull()
+
+    // Selecting Endpoint=Response narrows Platform & Pricing Type while keeping Endpoint alternatives.
+    rerender(
+      <PricingSidebar {...baseProps} endpointTypeFilter='openai-response' />
+    )
+    expect(
+      within(platformGroup).getByRole('button', { name: /^All\s*1$/ })
+    ).toBeVisible()
+    expect(
+      within(platformGroup).getByRole('button', { name: /^OpenAI\s*1$/ })
+    ).toBeVisible()
+    expect(
+      within(platformGroup).queryByRole('button', { name: /Anthropic/ })
+    ).toBeNull()
+    expect(
+      within(endpointGroup).getByRole('button', { name: /^Anthropic\s*1$/ })
+    ).toBeVisible()
+    expect(
+      within(endpointGroup).getByRole('button', { name: /^Response\s*1$/ })
+    ).toHaveAttribute('aria-pressed', 'true')
+
+    // Conflicting or URL-injected active filters remain visible so users can recover.
+    rerender(
+      <PricingSidebar
+        {...baseProps}
+        vendorFilter='Anthropic'
+        quotaTypeFilter='request'
+        groupFilter='legacy-group'
+        endpointTypeFilter='custom-ep'
+      />
+    )
+    const conflictingQuota = within(quotaGroup).getByRole('button', {
+      name: /^Per Request\s*0$/,
+    })
+    expect(conflictingQuota).toBeVisible()
+    expect(conflictingQuota).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      within(groupRow).getByRole('button', { name: 'legacy-group' })
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      within(endpointGroup).getByRole('button', { name: /^custom-ep\s*0$/ })
+    ).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('exposes a named filter region with labelled groups, pill aria-pressed states, and unique group label IDs', async () => {
+    const props = toolbarProps()
+    const user = userEvent.setup()
+    const model: PricingModel = {
+      id: 1,
+      model_name: 'example-model',
+      vendor_name: 'OpenAI',
+      quota_type: 0,
+      model_ratio: 1,
+      completion_ratio: 1,
+      enable_groups: ['default', 'premium'],
+      tags: 'Chat,Vision',
+      supported_endpoint_types: ['openai'],
+    }
+    const baseProps = {
+      ...props,
+      vendors: [{ id: 1, name: 'OpenAI' }],
+      models: [model],
+    }
+
+    const { rerender } = render(
+      <>
+        <PricingSidebar {...baseProps} />
+        <PricingSidebar {...baseProps} />
+      </>
+    )
+
+    const regions = screen.getAllByRole('region', { name: 'Filter' })
+    expect(regions).toHaveLength(2)
+
+    const [firstRegion, secondRegion] = regions
+    for (const label of [
+      'Platform',
+      'Groups',
+      'Pricing Type',
+      'Endpoint Type',
+    ]) {
+      expect(
+        within(firstRegion).getByRole('group', { name: label })
+      ).toBeVisible()
+    }
+    expect(
+      within(firstRegion).queryByRole('group', { name: 'Model Tags' })
+    ).toBeNull()
+
+    const firstLabelId = within(firstRegion)
+      .getByRole('group', { name: 'Platform' })
+      .getAttribute('aria-labelledby')
+    const secondLabelId = within(secondRegion)
+      .getByRole('group', { name: 'Platform' })
+      .getAttribute('aria-labelledby')
+    expect(firstLabelId).toBeTruthy()
+    expect(secondLabelId).toBeTruthy()
+    expect(firstLabelId).not.toBe(secondLabelId)
+
+    const openAiBtn = within(
+      within(firstRegion).getByRole('group', { name: 'Platform' })
+    ).getByRole('button', { name: /^OpenAI\s*1$/ })
+    expect(openAiBtn).toHaveAttribute('aria-pressed', 'false')
+    await user.click(openAiBtn)
+    expect(props.onVendorChange).toHaveBeenCalledWith('OpenAI')
+
+    rerender(
+      <>
+        <PricingSidebar {...baseProps} vendorFilter='OpenAI' />
+        <PricingSidebar {...baseProps} vendorFilter='OpenAI' />
+      </>
+    )
+    expect(
+      within(
+        within(firstRegion).getByRole('group', { name: 'Platform' })
+      ).getByRole('button', { name: /^OpenAI\s*1$/ })
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      within(
+        within(firstRegion).getByRole('group', { name: 'Platform' })
+      ).getByRole('button', { name: /^All\s*1$/ })
+    ).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('changes the token unit and keeps the selected unit pressed when clicked again', async () => {
@@ -385,7 +622,19 @@ describe('pricing controls', () => {
   })
 
   it('opens mobile filters from the left, selects a group, and restores focus on close', async () => {
-    const props = toolbarProps()
+    const props = {
+      ...toolbarProps(),
+      models: [
+        {
+          id: 1,
+          model_name: 'example-model',
+          quota_type: 0,
+          model_ratio: 1,
+          completion_ratio: 1,
+          enable_groups: ['default', 'premium'],
+        },
+      ],
+    }
     const user = userEvent.setup()
     const { rerender } = render(<PricingToolbar {...props} />)
     await user.click(screen.getByRole('button', { name: 'Filter' }))

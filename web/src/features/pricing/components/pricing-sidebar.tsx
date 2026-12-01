@@ -16,17 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ChevronDown, RotateCcw } from 'lucide-react'
-import { memo, useMemo, type ReactNode } from 'react'
+import { memo, useId, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
@@ -37,7 +30,7 @@ import {
   getEndpointTypeLabels,
   getQuotaTypeLabels,
 } from '../constants'
-import { getModelQuotaType, parseTags } from '../lib/filters'
+import { getPricingFacetCounts } from '../lib/filters'
 import type { PricingModel, PricingVendor } from '../types'
 
 type FilterOption = {
@@ -49,6 +42,7 @@ type FilterOption = {
 }
 
 type FilterSectionProps = {
+  id: string
   title: string
   value: string
   options: FilterOption[]
@@ -60,19 +54,14 @@ export interface PricingSidebarProps {
   endpointTypeFilter: string
   vendorFilter: string
   groupFilter: string
-  tagFilter: string
   onQuotaTypeChange: (value: string) => void
   onEndpointTypeChange: (value: string) => void
   onVendorChange: (value: string) => void
   onGroupChange: (value: string) => void
-  onTagChange: (value: string) => void
   vendors: PricingVendor[]
   groups: string[]
   groupRatios?: Record<string, number>
-  tags: string[]
   models: PricingModel[]
-  hasActiveFilters: boolean
-  onClearFilters: () => void
   className?: string
 }
 
@@ -84,6 +73,21 @@ function formatGroupRatio(ratio: number | undefined): string | undefined {
   return `x${formatted}`
 }
 
+function ensureSelectedOption(
+  options: FilterOption[],
+  selectedValue: string,
+  allValue: string,
+  createFallback: () => FilterOption
+): FilterOption[] {
+  if (
+    selectedValue === allValue ||
+    options.some((option) => option.value === selectedValue)
+  ) {
+    return options
+  }
+  return [...options, createFallback()]
+}
+
 function FilterChip(props: {
   option: FilterOption
   active: boolean
@@ -92,11 +96,11 @@ function FilterChip(props: {
   return (
     <Button
       type='button'
-      variant={props.active ? 'secondary' : 'outline'}
+      variant={props.active ? 'default' : 'outline'}
       size='sm'
       onClick={props.onClick}
       aria-pressed={props.active}
-      className='h-auto max-w-full gap-1.5 px-2 py-1 text-xs'
+      className='h-auto max-w-full gap-1.5 rounded-full px-3 py-1 text-xs'
       title={props.option.label}
     >
       {props.option.icon && (
@@ -106,9 +110,9 @@ function FilterChip(props: {
       {(props.option.suffix || props.option.count != null) && (
         <span
           className={cn(
-            'rounded-md px-1.5 py-0.5 text-[12px]',
+            'rounded-full px-1.5 py-0.5 text-[12px]',
             props.active
-              ? 'bg-background text-foreground'
+              ? 'bg-primary-foreground/20 text-primary-foreground'
               : 'bg-muted text-muted-foreground'
           )}
         >
@@ -121,29 +125,28 @@ function FilterChip(props: {
 
 function FilterSection(props: FilterSectionProps) {
   return (
-    <Collapsible
-      defaultOpen
-      className='border-border/70 border-b pb-3 last:border-b-0'
+    <div
+      role='group'
+      aria-labelledby={props.id}
+      className='flex flex-col gap-1.5 sm:col-span-2 sm:grid sm:grid-cols-subgrid sm:items-start'
     >
-      <CollapsibleTrigger className='group flex w-full items-center justify-between py-2.5 text-left'>
-        <span className='text-foreground text-sm font-semibold'>
-          {props.title}
-        </span>
-        <ChevronDown className='text-muted-foreground size-4 transition-transform group-data-[panel-open]:rotate-180' />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className='flex flex-wrap gap-1.5'>
-          {props.options.map((option) => (
-            <FilterChip
-              key={option.value}
-              option={option}
-              active={props.value === option.value}
-              onClick={() => props.onChange(option.value)}
-            />
-          ))}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+      <span
+        id={props.id}
+        className='text-muted-foreground text-sm whitespace-nowrap sm:pt-1.5'
+      >
+        {props.title}
+      </span>
+      <div className='flex flex-wrap gap-2'>
+        {props.options.map((option) => (
+          <FilterChip
+            key={option.value}
+            option={option}
+            active={props.value === option.value}
+            onClick={() => props.onChange(option.value)}
+          />
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -151,173 +154,159 @@ export const PricingSidebar = memo(function PricingSidebar(
   props: PricingSidebarProps
 ) {
   const { t } = useTranslation()
-  const counts = useMemo(() => {
-    const vendors = new Map<string, number>()
-    const tags = new Map<string, number>()
-    const endpoints = new Map<string, number>()
-    const quotas = { token: 0, request: 0, task: 0 }
-    for (const model of props.models) {
-      if (model.vendor_name) {
-        vendors.set(
-          model.vendor_name,
-          (vendors.get(model.vendor_name) ?? 0) + 1
-        )
-      }
-      for (const tag of new Set(
-        parseTags(model.tags).map((tag) => tag.toLowerCase())
-      )) {
-        tags.set(tag, (tags.get(tag) ?? 0) + 1)
-      }
-      for (const endpoint of new Set(model.supported_endpoint_types ?? [])) {
-        endpoints.set(endpoint, (endpoints.get(endpoint) ?? 0) + 1)
-      }
-      const quotaType = getModelQuotaType(model)
-      if (quotaType) quotas[quotaType]++
-    }
-    return { vendors, tags, endpoints, quotas }
-  }, [props.models])
+  const idPrefix = useId()
+  const counts = useMemo(
+    () =>
+      getPricingFacetCounts(props.models, {
+        vendor: props.vendorFilter,
+        group: props.groupFilter,
+        quotaType: props.quotaTypeFilter,
+        endpointType: props.endpointTypeFilter,
+      }),
+    [
+      props.models,
+      props.vendorFilter,
+      props.groupFilter,
+      props.quotaTypeFilter,
+      props.endpointTypeFilter,
+    ]
+  )
   const quotaTypeLabels = getQuotaTypeLabels(t)
   const endpointTypeLabels = getEndpointTypeLabels(t)
 
-  const vendorOptions: FilterOption[] = [
-    {
-      value: FILTER_ALL,
-      label: t('All Vendors'),
-      count: props.models.length,
-    },
-    ...props.vendors
-      .map((vendor) => ({
-        value: vendor.name,
-        label: vendor.name,
-        count: counts.vendors.get(vendor.name) ?? 0,
-        icon: vendor.icon ? getLobeIcon(vendor.icon, 14) : undefined,
-      }))
-      .filter((vendor) => vendor.count > 0),
-  ]
+  const vendorOptions = ensureSelectedOption(
+    [
+      {
+        value: FILTER_ALL,
+        label: t('All'),
+        count: counts.platformTotal,
+      },
+      ...props.vendors
+        .map((vendor) => ({
+          value: vendor.name,
+          label: vendor.name,
+          count: counts.vendors.get(vendor.name) ?? 0,
+          icon: vendor.icon ? getLobeIcon(vendor.icon, 14) : undefined,
+        }))
+        .filter(
+          (vendor) => vendor.count > 0 || vendor.value === props.vendorFilter
+        ),
+    ],
+    props.vendorFilter,
+    FILTER_ALL,
+    () => ({
+      value: props.vendorFilter,
+      label: props.vendorFilter,
+      count: counts.vendors.get(props.vendorFilter) ?? 0,
+    })
+  )
 
-  const groupOptions: FilterOption[] = [
-    {
-      value: FILTER_ALL,
-      label: t('All Groups'),
-    },
-    ...props.groups.map((group) => ({
-      value: group,
-      label: group,
-      suffix: formatGroupRatio(props.groupRatios?.[group]),
-    })),
-  ]
+  const groupOptions = ensureSelectedOption(
+    [
+      {
+        value: FILTER_ALL,
+        label: t('All'),
+      },
+      ...props.groups
+        .filter(
+          (group) =>
+            (counts.groups.get(group) ?? 0) > 0 || group === props.groupFilter
+        )
+        .map((group) => ({
+          value: group,
+          label: group,
+          suffix: formatGroupRatio(props.groupRatios?.[group]),
+        })),
+    ],
+    props.groupFilter,
+    FILTER_ALL,
+    () => ({
+      value: props.groupFilter,
+      label: props.groupFilter,
+      suffix: formatGroupRatio(props.groupRatios?.[props.groupFilter]),
+    })
+  )
 
   const quotaOptions: FilterOption[] = [
     {
       value: QUOTA_TYPES.ALL,
-      label: quotaTypeLabels[QUOTA_TYPES.ALL],
-      count: props.models.length,
+      label: t('All'),
+      count: counts.quotaTotal,
     },
-    {
-      value: QUOTA_TYPES.TOKEN,
-      label: quotaTypeLabels[QUOTA_TYPES.TOKEN],
-      count: counts.quotas.token,
-    },
-    {
-      value: QUOTA_TYPES.REQUEST,
-      label: quotaTypeLabels[QUOTA_TYPES.REQUEST],
-      count: counts.quotas.request,
-    },
-    {
-      value: QUOTA_TYPES.TASK,
-      label: quotaTypeLabels[QUOTA_TYPES.TASK],
-      count: counts.quotas.task,
-    },
-  ]
-
-  const tagOptions: FilterOption[] = [
-    {
-      value: FILTER_ALL,
-      label: t('All Tags'),
-      count: props.models.length,
-    },
-    ...props.tags.map((tag) => ({
-      value: tag,
-      label: tag,
-      count: counts.tags.get(tag.toLowerCase()) ?? 0,
-    })),
-  ]
-
-  const endpointOptions: FilterOption[] = [
-    {
-      value: ENDPOINT_TYPES.ALL,
-      label: endpointTypeLabels[ENDPOINT_TYPES.ALL],
-      count: props.models.length,
-    },
-    ...Object.entries(endpointTypeLabels)
-      .filter(([value]) => value !== ENDPOINT_TYPES.ALL)
-      .map(([value, label]) => ({
+    ...[QUOTA_TYPES.TOKEN, QUOTA_TYPES.REQUEST, QUOTA_TYPES.TASK]
+      .map((value) => ({
         value,
-        label,
-        count: counts.endpoints.get(value) ?? 0,
-      })),
+        label: quotaTypeLabels[value],
+        count: counts.quotas[value],
+      }))
+      .filter(
+        (option) => option.count > 0 || option.value === props.quotaTypeFilter
+      ),
   ]
+
+  const endpointOptions = ensureSelectedOption(
+    [
+      {
+        value: ENDPOINT_TYPES.ALL,
+        label: t('All'),
+        count: counts.endpointTotal,
+      },
+      ...Object.entries(endpointTypeLabels)
+        .filter(([value]) => value !== ENDPOINT_TYPES.ALL)
+        .map(([value, label]) => ({
+          value,
+          label,
+          count: counts.endpoints.get(value) ?? 0,
+        }))
+        .filter(
+          (option) =>
+            option.count > 0 || option.value === props.endpointTypeFilter
+        ),
+    ],
+    props.endpointTypeFilter,
+    ENDPOINT_TYPES.ALL,
+    () => ({
+      value: props.endpointTypeFilter,
+      label: props.endpointTypeFilter,
+      count: counts.endpoints.get(props.endpointTypeFilter) ?? 0,
+    })
+  )
 
   return (
-    <aside className={cn('bg-card rounded-xl border p-3', props.className)}>
-      <div className='mb-2.5 flex items-center justify-between gap-2'>
-        <div>
-          <h2 className='text-foreground text-sm font-bold'>{t('Filter')}</h2>
-          <p className='text-muted-foreground mt-1 text-xs'>
-            {t('Refine models by provider, group, type, and tags.')}
-          </p>
-        </div>
-        <Button
-          type='button'
-          variant='ghost'
-          size='sm'
-          onClick={props.onClearFilters}
-          disabled={!props.hasActiveFilters}
-          className='h-7 gap-1.5 px-2 text-xs'
-        >
-          <RotateCcw className='size-3.5' />
-          {t('Reset')}
-        </Button>
-      </div>
-
-      {props.hasActiveFilters && (
-        <Badge variant='secondary' className='mb-3'>
-          {t('Filters active')}
-        </Badge>
-      )}
-
-      <div className='space-y-1'>
+    <section
+      aria-label={t('Filter')}
+      className={cn('bg-card rounded-xl border p-3 sm:p-4', props.className)}
+    >
+      <div className='flex flex-col gap-3 sm:grid sm:grid-cols-[max-content_minmax(0,1fr)] sm:items-start sm:gap-x-4 sm:gap-y-3'>
         <FilterSection
+          id={`${idPrefix}-platform`}
+          title={t('Platform')}
+          value={props.vendorFilter}
+          options={vendorOptions}
+          onChange={props.onVendorChange}
+        />
+        <FilterSection
+          id={`${idPrefix}-group`}
           title={t('Groups')}
           value={props.groupFilter}
           options={groupOptions}
           onChange={props.onGroupChange}
         />
         <FilterSection
-          title={t('All Vendors')}
-          value={props.vendorFilter}
-          options={vendorOptions}
-          onChange={props.onVendorChange}
-        />
-        <FilterSection
-          title={t('Model Tags')}
-          value={props.tagFilter}
-          options={tagOptions}
-          onChange={props.onTagChange}
-        />
-        <FilterSection
+          id={`${idPrefix}-quota`}
           title={t('Pricing Type')}
           value={props.quotaTypeFilter}
           options={quotaOptions}
           onChange={props.onQuotaTypeChange}
         />
         <FilterSection
+          id={`${idPrefix}-endpoint`}
           title={t('Endpoint Type')}
           value={props.endpointTypeFilter}
           options={endpointOptions}
           onChange={props.onEndpointTypeChange}
         />
       </div>
-    </aside>
+    </section>
   )
 })

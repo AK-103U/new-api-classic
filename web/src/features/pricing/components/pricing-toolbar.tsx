@@ -16,13 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ArrowUpDown, Check, Filter } from 'lucide-react'
+import { ArrowUpDown, Check, Filter, RotateCcw } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DataTableViewModeToggle } from '@/components/data-table'
 import {
   sideDrawerContentClassName,
+  sideDrawerFooterClassName,
   sideDrawerFormClassName,
   sideDrawerHeaderClassName,
 } from '@/components/drawer-layout'
@@ -40,6 +41,7 @@ import {
   Sheet,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
@@ -74,16 +76,13 @@ export interface PricingToolbarProps {
   endpointTypeFilter: string
   vendorFilter: string
   groupFilter: string
-  tagFilter: string
   onQuotaTypeChange: (value: string) => void
   onEndpointTypeChange: (value: string) => void
   onVendorChange: (value: string) => void
   onGroupChange: (value: string) => void
-  onTagChange: (value: string) => void
   vendors: PricingVendor[]
   groups: string[]
   groupRatios?: Record<string, number>
-  tags: string[]
   models: PricingModel[]
   hasActiveFilters: boolean
   activeFilterCount: number
@@ -115,7 +114,7 @@ export function PricingToolbar(props: PricingToolbarProps) {
             variant='outline'
             size='sm'
             onClick={() => setMobileFiltersOpen(true)}
-            className='gap-1.5 xl:hidden'
+            className='gap-1.5 md:hidden'
           >
             <Filter className='size-4' />
             {t('Filter')}
@@ -248,22 +247,30 @@ export function PricingToolbar(props: PricingToolbarProps) {
               endpointTypeFilter={props.endpointTypeFilter}
               vendorFilter={props.vendorFilter}
               groupFilter={props.groupFilter}
-              tagFilter={props.tagFilter}
               onQuotaTypeChange={props.onQuotaTypeChange}
               onEndpointTypeChange={props.onEndpointTypeChange}
               onVendorChange={props.onVendorChange}
               onGroupChange={props.onGroupChange}
-              onTagChange={props.onTagChange}
               vendors={props.vendors}
               groups={props.groups}
               groupRatios={props.groupRatios}
-              tags={props.tags}
               models={props.models}
-              hasActiveFilters={props.hasActiveFilters}
-              onClearFilters={props.onClearFilters}
               className='border-0 bg-transparent p-0 shadow-none'
             />
           </div>
+          <SheetFooter className={sideDrawerFooterClassName()}>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={props.onClearFilters}
+              disabled={!props.hasActiveFilters}
+              className='col-span-2 gap-1.5 sm:w-auto'
+            >
+              <RotateCcw className='size-3.5' />
+              {t('Reset')}
+            </Button>
+          </SheetFooter>
         </SheetContent>
       </Sheet>
     </div>
