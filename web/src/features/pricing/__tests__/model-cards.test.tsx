@@ -254,20 +254,14 @@ describe('model cards', () => {
     expect(within(idle).getByText('—t/s')).toBeVisible()
   })
 
-  it('keeps group, endpoint and tag overflow counts with their own metadata', () => {
+  it('omits the card footer metadata row even when groups, endpoints, vendor, and tags are present', () => {
     const groups = ['default-with-a-long-group-name', 'premium', 'internal']
     const endpoints = ['openai-response', 'openai', 'claude', 'gemini', 'jina']
-    const tags = [
-      'video-generation',
-      'high-resolution',
-      'fast',
-      'batch',
-      'hd',
-      'pro',
-    ]
+    const tags = ['video-generation', 'high-resolution', 'fast']
     render(
       <ModelCard
         model={pricingModel({
+          vendor_name: 'OpenAI',
           enable_groups: groups,
           supported_endpoint_types: endpoints,
           tags: tags.join(','),
@@ -276,30 +270,17 @@ describe('model cards', () => {
       />
     )
 
-    const tagField = screen.getByRole('group', { name: 'Tags' })
-    expect(
-      within(tagField).getByText('video-generation, high-resolution')
-    ).toHaveAttribute('title', tags.join(', '))
-    expect(within(tagField).getByText('+4')).toBeVisible()
-    expect(
-      within(screen.getByRole('group', { name: 'Pricing' })).getByText(
-        'Token-based'
-      )
-    ).toBeVisible()
-  })
-
-  it('omits metadata fields when the model has no groups, endpoints or tags', () => {
-    render(
-      <ModelCard
-        model={pricingModel({ enable_groups: [] })}
-        onClick={vi.fn()}
-      />
-    )
+    expect(screen.getByText('OpenAI')).toBeVisible()
     expect(screen.queryByText('Groups')).not.toBeInTheDocument()
     expect(screen.queryByText('Endpoints')).not.toBeInTheDocument()
     expect(
       screen.queryByRole('group', { name: 'Tags' })
     ).not.toBeInTheDocument()
+    expect(
+      within(screen.getByRole('group', { name: 'Pricing' })).getByText(
+        'Token-based'
+      )
+    ).toBeVisible()
   })
 
   it.each([

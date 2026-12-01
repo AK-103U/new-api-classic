@@ -39,6 +39,16 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 	return filtered
 }
 
+func filterGroupDisplayByUsableGroups(groupDisplay map[string]ratio_setting.GroupDisplayConfig, usableGroup map[string]string) map[string]ratio_setting.GroupDisplayConfig {
+	filtered := make(map[string]ratio_setting.GroupDisplayConfig)
+	for group, cfg := range groupDisplay {
+		if _, ok := usableGroup[group]; ok {
+			filtered[group] = cfg
+		}
+	}
+	return filtered
+}
+
 func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroup := service.GetUserUsableGroups(userGroup)
@@ -55,12 +65,14 @@ func GetPricing(c *gin.Context) {
 			}
 		}
 	}
+	groupDisplay := filterGroupDisplayByUsableGroups(ratio_setting.GetGroupDisplayCopy(), usableGroup)
 
 	c.JSON(200, gin.H{
 		"success":            true,
 		"data":               pricing,
 		"vendors":            model.GetVendors(),
 		"group_ratio":        groupRatio,
+		"group_display":      groupDisplay,
 		"usable_group":       usableGroup,
 		"supported_endpoint": model.GetSupportedEndpointMap(),
 		"auto_groups":        service.GetUserAutoGroup(userGroup),

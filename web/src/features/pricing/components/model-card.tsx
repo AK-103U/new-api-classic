@@ -34,7 +34,6 @@ import {
   getDynamicPricingSummary,
   isUnconfiguredTaskUsageModel,
 } from '../lib/dynamic-price'
-import { parseTags } from '../lib/filters'
 import { isTokenBasedModel } from '../lib/model-helpers'
 import { withBasePricing } from '../lib/plugin-pricing'
 import { formatPrice, formatRequestPrice } from '../lib/price'
@@ -64,7 +63,6 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const model = useMemo(() => withBasePricing(props.model), [props.model])
   const isTokenBased = isTokenBasedModel(model)
   const tokenUnitLabel = tokenUnit === 'K' ? '1K' : '1M'
-  const tags = parseTags(props.model.tags)
   const modelIconKey = props.model.icon || props.model.vendor_icon
   const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 28) : null
   const initial = props.model.model_name?.charAt(0).toUpperCase() || '?'
@@ -284,7 +282,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           </div>
           <div className='min-w-0 flex-1'>
             <h3
-              className='truncate font-mono text-base font-bold text-foreground'
+              className='text-foreground truncate font-mono text-base font-bold'
               title={props.model.model_name}
             >
               {props.model.model_name}
@@ -330,37 +328,8 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
         </div>
       </div>
 
-      <div className='my-3 flex-1 min-w-0'>
+      <div className='mt-auto min-w-0 pt-3'>
         <ModelPerfBadge perf={props.perf} />
-      </div>
-
-      <div className='mt-auto flex items-center justify-between border-t border-border/50 pt-2.5 text-xs'>
-        <div className='flex items-center gap-1.5'>
-          {props.model.vendor_name && (
-            <span className='text-muted-foreground/80 truncate text-xs'>
-              {props.model.vendor_name}
-            </span>
-          )}
-        </div>
-
-        <div className='flex items-center gap-1'>
-          {tags.length > 0 && (
-            <div
-              role='group'
-              aria-label={t('Tags')}
-              className='text-muted-foreground flex min-w-0 items-baseline gap-1 text-[11px]'
-            >
-              <span className='truncate' title={tags.join(', ')}>
-                {tags.slice(0, 2).join(', ')}
-              </span>
-              {tags.length > 2 && (
-                <span className='shrink-0' title={tags.slice(2).join(', ')}>
-                  +{tags.length - 2}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
       </div>
     </Card>
   )

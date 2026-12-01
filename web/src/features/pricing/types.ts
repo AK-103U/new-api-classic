@@ -16,9 +16,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { StatusVariant } from '@/components/status-badge'
+
 // ----------------------------------------------------------------------------
 // Pricing Types
 // ----------------------------------------------------------------------------
+
+export type GroupBadgeConfig = {
+  label: string
+  variant?: StatusVariant
+  icon?: string
+  tooltip?: string
+}
+
+export type GroupDisplayConfig = {
+  icon?: string
+  badge?: GroupBadgeConfig
+}
 
 export type PricingVendor = {
   id: number
@@ -132,6 +146,7 @@ export type PricingData = {
   data: PricingModel[]
   vendors: PricingVendor[]
   group_ratio: Record<string, number>
+  group_display?: Record<string, GroupDisplayConfig>
   usable_group: Record<string, { desc: string; ratio: number }>
   supported_endpoint: Record<string, string>
   auto_groups: string[]

@@ -16,9 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { api } from '@/lib/api'
 
 import { PricingSidebar } from '../components/pricing-sidebar'
 import {
@@ -26,6 +28,11 @@ import {
   type PricingToolbarProps,
 } from '../components/pricing-toolbar'
 import { filterByQuotaType } from '../lib/filters'
+import {
+  clearGroupIconCache,
+  inferGroupIconKey,
+  resolveGroupIconKey,
+} from '../lib/group-display'
 import type { PricingModel } from '../types'
 
 function toolbarProps(): PricingToolbarProps {
@@ -59,6 +66,11 @@ function toolbarProps(): PricingToolbarProps {
 }
 
 describe('pricing controls', () => {
+  afterEach(() => {
+    clearGroupIconCache()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
   it.each<{
     name: string
     pricing: Partial<PricingModel>
@@ -658,5 +670,155 @@ describe('pricing controls', () => {
     expect(props.onClearFilters).toHaveBeenCalledOnce()
     await user.keyboard('{Escape}')
     expect(await screen.findByRole('button', { name: /Filter/ })).toHaveFocus()
+  })
+
+  it('resolves group icons with brand priority and none/invalid safeguards', () => {
+    expect(inferGroupIconKey('Azure-GPT')).toBe('OpenAI')
+    expect(inferGroupIconKey('Azure-福利')).toBe('Azure.Color')
+    expect(inferGroupIconKey('AWS_Quick claude-80缓存')).toBe('Claude.Color')
+    expect(inferGroupIconKey('Glm官K')).toBe('Zhipu.Color')
+    expect(inferGroupIconKey('Kimi官K')).toBe('Moonshot')
+    expect(inferGroupIconKey('default')).toBeUndefined()
+
+    expect(
+      resolveGroupIconKey('Claude-Hidden', { icon: 'none' })
+    ).toBeUndefined()
+    expect(resolveGroupIconKey('custom-group', { icon: 'OpenAI' })).toBe(
+      'OpenAI'
+    )
+    expect(
+      resolveGroupIconKey('bad-icon-group', { icon: 'non-existent-icon-xyz' })
+    ).toBeUndefined()
+    expect(
+      resolveGroupIconKey('vip', { icon: 'custom:0123456789abcdef' })
+    ).toBe('custom:0123456789abcdef')
+    expect(resolveGroupIconKey('vip', { icon: 'custom:bad!' })).toBeUndefined()
+  })
+
+  it('loads custom uploaded group icons through the pricing endpoint and renders via img', async () => {
+    const props = toolbarProps()
+    const request = vi.spyOn(api, 'get').mockResolvedValue({
+      data: new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'], {
+        type: 'image/svg+xml',
+      }),
+    })
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:custom-group-icon'),
+      revokeObjectURL: vi.fn(),
+    })
+
+    render(
+      <PricingSidebar
+        {...props}
+        groups={['custom-brand']}
+        groupRatios={{ 'custom-brand': 1.5 }}
+        groupDisplay={{
+          'custom-brand': { icon: 'custom:0123456789abcdef' },
+        }}
+        models={[
+          {
+            id: 1,
+            model_name: 'brand-model',
+            quota_type: 0,
+            model_ratio: 1,
+            completion_ratio: 1,
+            enable_groups: ['custom-brand'],
+          },
+        ]}
+      />
+    )
+
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        '/api/pricing/group-icon/0123456789abcdef',
+        expect.objectContaining({ responseType: 'blob' })
+      )
+    )
+    const customBtn = within(
+      screen.getByRole('group', { name: 'Groups' })
+    ).getByRole('button', { name: /custom-brand/ })
+    const img = customBtn.querySelector('img')
+    expect(img).not.toBeNull()
+    expect(img).toHaveAttribute('src', 'blob:custom-group-icon')
+  })
+
+  it('renders group badges without nested buttons, forwards clicks, and keeps active contrast', async () => {
+    const props = toolbarProps()
+    const user = userEvent.setup()
+    const models: PricingModel[] = [
+      {
+        id: 1,
+        model_name: 'gemini-ultra',
+        vendor_name: 'Google',
+        quota_type: 0,
+        model_ratio: 1,
+        completion_ratio: 1,
+        enable_groups: ['default', 'Gemini-Ultra蒸馏', 'Claude-NoIcon'],
+      },
+    ]
+    const sidebarProps = {
+      ...props,
+      groups: ['default', 'Gemini-Ultra蒸馏', 'Claude-NoIcon'],
+      groupRatios: {
+        default: 1,
+        'Gemini-Ultra蒸馏': 1.2,
+        'Claude-NoIcon': 0.8,
+      },
+      groupDisplay: {
+        'Gemini-Ultra蒸馏': {
+          icon: 'Gemini.Color',
+          badge: {
+            label: '新',
+            variant: 'info' as const,
+            icon: 'sparkles',
+            tooltip: '新分组，2026-12-01 上线',
+          },
+        },
+        'Claude-NoIcon': {
+          icon: 'none',
+        },
+      },
+      models,
+    }
+
+    const { rerender } = render(<PricingSidebar {...sidebarProps} />)
+    const groupSection = screen.getByRole('group', { name: 'Groups' })
+
+    // Group without icon ("default") or icon: "none" must not render fallback initial circles.
+    const defaultBtn = within(groupSection).getByRole('button', {
+      name: /^default/,
+    })
+    expect(defaultBtn.textContent).not.toContain('D')
+    const disabledIconBtn = within(groupSection).getByRole('button', {
+      name: /^Claude-NoIcon/,
+    })
+    expect(disabledIconBtn.textContent).not.toContain('C0.8')
+
+    // Badge inside group button must not create nested <button> and clicking badge selects the group.
+    const geminiBtn = within(groupSection).getByRole('button', {
+      name: /Gemini-Ultra蒸馏/,
+    })
+    expect(geminiBtn.querySelector('button')).toBeNull()
+    const badgeNode = geminiBtn.querySelector('[data-slot="status-badge"]')
+    expect(badgeNode).not.toBeNull()
+    expect(badgeNode).toHaveTextContent('新')
+    expect(badgeNode).toHaveClass('text-info')
+    expect(badgeNode?.closest('[data-slot="tooltip-trigger"]')).toHaveAttribute(
+      'aria-label',
+      '新分组，2026-12-01 上线'
+    )
+
+    await user.click(badgeNode as HTMLElement)
+    expect(props.onGroupChange).toHaveBeenCalledWith('Gemini-Ultra蒸馏')
+
+    // When active, the badge switches to high-contrast text-primary-foreground on bg-primary.
+    rerender(
+      <PricingSidebar {...sidebarProps} groupFilter='Gemini-Ultra蒸馏' />
+    )
+    const activeBadge = within(groupSection)
+      .getByRole('button', { name: /Gemini-Ultra蒸馏/ })
+      .querySelector('[data-slot="status-badge"]')
+    expect(activeBadge).toHaveClass('text-primary-foreground')
   })
 })

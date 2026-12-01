@@ -27,8 +27,11 @@ import {
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+
+import { clearGroupIconCache } from '@/features/pricing/lib/group-display'
+import { api } from '@/lib/api'
 
 import { SettingsPageProvider } from '../../components/settings-page-context'
 import { positiveIntegerSchema } from '../../utils/numeric-field'
@@ -43,6 +46,7 @@ const defaults = {
   MaxTokenAutoGroups: 5,
   DefaultUseAutoGroup: false,
   GroupSpecialUsableGroup: '{}',
+  GroupDisplay: '{}',
 }
 
 const schema = z.object({
@@ -54,6 +58,7 @@ const schema = z.object({
   MaxTokenAutoGroups: positiveIntegerSchema('Enter a positive integer'),
   DefaultUseAutoGroup: z.boolean(),
   GroupSpecialUsableGroup: z.string(),
+  GroupDisplay: z.string(),
 })
 
 function Fixture(props: {
@@ -79,6 +84,11 @@ function Fixture(props: {
 }
 
 describe('group settings workspace', () => {
+  afterEach(() => {
+    clearGroupIconCache()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
   it('filters by description and clears search without discarding edits', async () => {
     const user = userEvent.setup()
     render(<Fixture />)
@@ -128,7 +138,9 @@ describe('group settings workspace', () => {
         .map((input) => input.value)
     ).toEqual(['group_2', 'group_1', 'default', 'vip'])
 
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     const saved = onSave.mock.calls[0][0]
     expect(JSON.parse(saved.GroupRatio)).toEqual({
@@ -201,7 +213,9 @@ describe('group settings workspace', () => {
     expect(screen.getByRole('button', { name: 'Move vip up' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Move vip down' })).toBeDisabled()
     await user.click(screen.getByRole('tab', { name: 'Pricing groups' }))
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     expect(onSave.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({
@@ -244,7 +258,9 @@ describe('group settings workspace', () => {
     )
     expect(screen.getByText('Not in pricing table')).toBeVisible()
     await user.click(screen.getByRole('tab', { name: 'Pricing groups' }))
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     expect(JSON.parse(onSave.mock.calls[0][0].AutoGroups)).toEqual([
       'vip',
@@ -286,7 +302,9 @@ describe('group settings workspace', () => {
       { target: { value: '0' } }
     )
     await user.click(screen.getByRole('tab', { name: 'Pricing groups' }))
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() =>
       expect(
         screen.getByRole('tab', { name: 'Auto group order' })
@@ -341,5 +359,120 @@ describe('group settings workspace', () => {
     expect(
       screen.getAllByRole('textbox', { name: 'Group description' })[1]
     ).toHaveValue('Updated description')
+  })
+
+  it('edits group appearance and migrates or cleans GroupDisplay on rename and delete', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(
+      <Fixture
+        onSave={onSave}
+        initial={{
+          GroupDisplay: JSON.stringify({
+            vip: { icon: 'Claude.Color' },
+            'external-special': { icon: 'OpenAI' },
+          }),
+        }}
+      />
+    )
+
+    await user.click(
+      screen.getByRole('button', { name: 'Edit appearance for vip' })
+    )
+    await user.click(screen.getByRole('button', { name: 'No icon' }))
+    await user.type(screen.getByRole('textbox', { name: 'Badge text' }), '新')
+    await user.type(
+      screen.getByRole('textbox', { name: 'Hover tooltip' }),
+      '新分组，2026-12-01 上线'
+    )
+    await user.click(screen.getByRole('button', { name: 'Apply' }))
+
+    // Rename vip -> vip-pro; appearance should follow the renamed group.
+    const nameInputs = screen.getAllByRole('textbox', { name: 'Group name' })
+    await user.clear(nameInputs[1])
+    await user.type(nameInputs[1], 'vip-pro')
+
+    // Delete default (no display) and verify Save persists migrated vip-pro + external-special.
+    await user.click(screen.getAllByRole('button', { name: 'Delete' })[0])
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(JSON.parse(onSave.mock.calls[0][0].GroupDisplay)).toEqual({
+      'external-special': { icon: 'OpenAI' },
+      'vip-pro': {
+        icon: 'none',
+        badge: {
+          label: '新',
+          variant: 'info',
+          icon: 'sparkles',
+          tooltip: '新分组，2026-12-01 上线',
+        },
+      },
+    })
+  })
+
+  it('uploads a custom SVG icon in GroupDisplaySheet and saves its custom:<key> reference', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    const uploadedItem = {
+      key: '0123456789abcdef',
+      icon_key: 'custom:0123456789abcdef',
+      name: 'my-brand',
+      media_type: 'image/svg+xml',
+      url: '/api/pricing/group-icon/0123456789abcdef',
+      updated_at: 1700000000,
+    }
+    vi.spyOn(api, 'get').mockImplementation(async (url) => {
+      if (url === '/api/option/group_icons') {
+        return { data: { success: true, data: [] } }
+      }
+      return {
+        data: new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'], {
+          type: 'image/svg+xml',
+        }),
+      }
+    })
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValue({
+      data: { success: true, data: uploadedItem },
+    })
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:uploaded-brand'),
+      revokeObjectURL: vi.fn(),
+    })
+
+    render(<Fixture onSave={onSave} />)
+    await user.click(
+      screen.getByRole('button', { name: 'Edit appearance for vip' })
+    )
+    await user.click(screen.getByRole('button', { name: 'Upload' }))
+
+    const file = new File(
+      [
+        '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="10"/></svg>',
+      ],
+      'my-brand.svg',
+      { type: 'image/svg+xml' }
+    )
+    await user.upload(screen.getByLabelText('Upload icon file'), file)
+
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(
+        '/api/option/group_icons',
+        expect.objectContaining({
+          name: 'my-brand',
+          data_uri: expect.stringMatching(/^data:image\/svg\+xml;base64,/),
+        })
+      )
+    )
+    await user.click(screen.getByRole('button', { name: 'Apply' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(JSON.parse(onSave.mock.calls[0][0].GroupDisplay)).toEqual({
+      vip: { icon: 'custom:0123456789abcdef' },
+    })
   })
 })

@@ -285,6 +285,9 @@ func validateOptionValue(key string, value string) error {
 	if key == "MaxTokenAutoGroups" {
 		return setting.ValidateMaxTokenAutoGroups(value)
 	}
+	if key == ratio_setting.GroupDisplayOptionKey {
+		return ratio_setting.ValidateGroupDisplayJSON(value)
+	}
 	return nil
 }
 

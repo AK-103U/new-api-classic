@@ -19,7 +19,14 @@ For commercial licensing, please contact support@quantumnous.com
 import { memo, useId, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
@@ -31,7 +38,17 @@ import {
   getQuotaTypeLabels,
 } from '../constants'
 import { getPricingFacetCounts } from '../lib/filters'
-import type { PricingModel, PricingVendor } from '../types'
+import {
+  resolveGroupBadgeIcon,
+  resolveGroupIconKey,
+} from '../lib/group-display'
+import type {
+  GroupBadgeConfig,
+  GroupDisplayConfig,
+  PricingModel,
+  PricingVendor,
+} from '../types'
+import { GroupIcon } from './group-icon'
 
 type FilterOption = {
   value: string
@@ -39,6 +56,7 @@ type FilterOption = {
   count?: number
   suffix?: string
   icon?: ReactNode
+  badge?: GroupBadgeConfig
 }
 
 type FilterSectionProps = {
@@ -61,6 +79,7 @@ export interface PricingSidebarProps {
   vendors: PricingVendor[]
   groups: string[]
   groupRatios?: Record<string, number>
+  groupDisplay?: Record<string, GroupDisplayConfig>
   models: PricingModel[]
   className?: string
 }
@@ -88,6 +107,50 @@ function ensureSelectedOption(
   return [...options, createFallback()]
 }
 
+function GroupFilterBadge(props: { badge: GroupBadgeConfig; active: boolean }) {
+  const label = props.badge.label.trim()
+  if (!label) return null
+
+  const BadgeIcon = resolveGroupBadgeIcon(props.badge.icon)
+  const tooltip = props.badge.tooltip?.trim()
+  const statusBadge = (
+    <StatusBadge
+      variant={props.badge.variant ?? 'info'}
+      icon={BadgeIcon}
+      label={label}
+      copyable={false}
+      title={tooltip ? undefined : label}
+      className={
+        props.active
+          ? 'bg-primary-foreground/20 text-primary-foreground'
+          : undefined
+      }
+    />
+  )
+
+  if (!tooltip) {
+    return (
+      <span className='inline-flex shrink-0 tabular-nums'>{statusBadge}</span>
+    )
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            className='inline-flex shrink-0 tabular-nums'
+            aria-label={tooltip}
+          />
+        }
+      >
+        {statusBadge}
+      </TooltipTrigger>
+      <TooltipContent side='top'>{tooltip}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 function FilterChip(props: {
   option: FilterOption
   active: boolean
@@ -106,11 +169,11 @@ function FilterChip(props: {
       {props.option.icon && (
         <span className='shrink-0'>{props.option.icon}</span>
       )}
-      <span className='truncate'>{props.option.label}</span>
+      <span className='min-w-0 truncate'>{props.option.label}</span>
       {(props.option.suffix || props.option.count != null) && (
         <span
           className={cn(
-            'rounded-full px-1.5 py-0.5 text-[12px]',
+            'shrink-0 rounded-full px-1.5 py-0.5 text-[12px]',
             props.active
               ? 'bg-primary-foreground/20 text-primary-foreground'
               : 'bg-muted text-muted-foreground'
@@ -118,6 +181,9 @@ function FilterChip(props: {
         >
           {props.option.suffix ?? props.option.count}
         </span>
+      )}
+      {props.option.badge && (
+        <GroupFilterBadge badge={props.option.badge} active={props.active} />
       )}
     </Button>
   )
@@ -201,6 +267,21 @@ export const PricingSidebar = memo(function PricingSidebar(
     })
   )
 
+  const buildGroupOption = (group: string): FilterOption => {
+    const displayConfig = props.groupDisplay?.[group]
+    const iconKey = resolveGroupIconKey(group, displayConfig)
+    const badge = displayConfig?.badge?.label?.trim()
+      ? displayConfig.badge
+      : undefined
+    return {
+      value: group,
+      label: group,
+      suffix: formatGroupRatio(props.groupRatios?.[group]),
+      icon: iconKey ? <GroupIcon iconKey={iconKey} size={14} /> : undefined,
+      badge,
+    }
+  }
+
   const groupOptions = ensureSelectedOption(
     [
       {
@@ -212,19 +293,11 @@ export const PricingSidebar = memo(function PricingSidebar(
           (group) =>
             (counts.groups.get(group) ?? 0) > 0 || group === props.groupFilter
         )
-        .map((group) => ({
-          value: group,
-          label: group,
-          suffix: formatGroupRatio(props.groupRatios?.[group]),
-        })),
+        .map(buildGroupOption),
     ],
     props.groupFilter,
     FILTER_ALL,
-    () => ({
-      value: props.groupFilter,
-      label: props.groupFilter,
-      suffix: formatGroupRatio(props.groupRatios?.[props.groupFilter]),
-    })
+    () => buildGroupOption(props.groupFilter)
   )
 
   const quotaOptions: FilterOption[] = [
@@ -273,40 +346,42 @@ export const PricingSidebar = memo(function PricingSidebar(
   )
 
   return (
-    <section
-      aria-label={t('Filter')}
-      className={cn('bg-card rounded-xl border p-3 sm:p-4', props.className)}
-    >
-      <div className='flex flex-col gap-3 sm:grid sm:grid-cols-[max-content_minmax(0,1fr)] sm:items-start sm:gap-x-4 sm:gap-y-3'>
-        <FilterSection
-          id={`${idPrefix}-platform`}
-          title={t('Platform')}
-          value={props.vendorFilter}
-          options={vendorOptions}
-          onChange={props.onVendorChange}
-        />
-        <FilterSection
-          id={`${idPrefix}-group`}
-          title={t('Groups')}
-          value={props.groupFilter}
-          options={groupOptions}
-          onChange={props.onGroupChange}
-        />
-        <FilterSection
-          id={`${idPrefix}-quota`}
-          title={t('Pricing Type')}
-          value={props.quotaTypeFilter}
-          options={quotaOptions}
-          onChange={props.onQuotaTypeChange}
-        />
-        <FilterSection
-          id={`${idPrefix}-endpoint`}
-          title={t('Endpoint Type')}
-          value={props.endpointTypeFilter}
-          options={endpointOptions}
-          onChange={props.onEndpointTypeChange}
-        />
-      </div>
-    </section>
+    <TooltipProvider delay={150}>
+      <section
+        aria-label={t('Filter')}
+        className={cn('bg-card rounded-xl border p-3 sm:p-4', props.className)}
+      >
+        <div className='flex flex-col gap-3 sm:grid sm:grid-cols-[max-content_minmax(0,1fr)] sm:items-start sm:gap-x-4 sm:gap-y-3'>
+          <FilterSection
+            id={`${idPrefix}-platform`}
+            title={t('Platform')}
+            value={props.vendorFilter}
+            options={vendorOptions}
+            onChange={props.onVendorChange}
+          />
+          <FilterSection
+            id={`${idPrefix}-group`}
+            title={t('Groups')}
+            value={props.groupFilter}
+            options={groupOptions}
+            onChange={props.onGroupChange}
+          />
+          <FilterSection
+            id={`${idPrefix}-quota`}
+            title={t('Pricing Type')}
+            value={props.quotaTypeFilter}
+            options={quotaOptions}
+            onChange={props.onQuotaTypeChange}
+          />
+          <FilterSection
+            id={`${idPrefix}-endpoint`}
+            title={t('Endpoint Type')}
+            value={props.endpointTypeFilter}
+            options={endpointOptions}
+            onChange={props.onEndpointTypeChange}
+          />
+        </div>
+      </section>
+    </TooltipProvider>
   )
 })

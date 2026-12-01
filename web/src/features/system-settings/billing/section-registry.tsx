@@ -51,6 +51,7 @@ const getGroupDefaults = (settings: BillingSettings) => ({
   DefaultUseAutoGroup: settings.DefaultUseAutoGroup,
   GroupSpecialUsableGroup:
     settings['group_ratio_setting.group_special_usable_group'],
+  GroupDisplay: settings['group_ratio_setting.group_display'],
 })
 
 const BILLING_SECTIONS = [

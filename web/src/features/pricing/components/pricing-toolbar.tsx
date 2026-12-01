@@ -54,7 +54,12 @@ import {
   type SortOption,
   type ViewMode,
 } from '../constants'
-import type { PricingModel, PricingVendor, TokenUnit } from '../types'
+import type {
+  GroupDisplayConfig,
+  PricingModel,
+  PricingVendor,
+  TokenUnit,
+} from '../types'
 import { PricingSidebar } from './pricing-sidebar'
 import { SearchBar } from './search-bar'
 
@@ -83,6 +88,7 @@ export interface PricingToolbarProps {
   vendors: PricingVendor[]
   groups: string[]
   groupRatios?: Record<string, number>
+  groupDisplay?: Record<string, GroupDisplayConfig>
   models: PricingModel[]
   hasActiveFilters: boolean
   activeFilterCount: number
@@ -254,6 +260,7 @@ export function PricingToolbar(props: PricingToolbarProps) {
               vendors={props.vendors}
               groups={props.groups}
               groupRatios={props.groupRatios}
+              groupDisplay={props.groupDisplay}
               models={props.models}
               className='border-0 bg-transparent p-0 shadow-none'
             />

@@ -43,6 +43,7 @@ export function Pricing() {
     models,
     vendors,
     groupRatio,
+    groupDisplay,
     usableGroup,
     endpointMap,
     autoGroups,
@@ -168,6 +169,7 @@ export function Pricing() {
           vendors={vendors || []}
           groups={availableGroups}
           groupRatios={groupRatio}
+          groupDisplay={groupDisplay}
           models={models || []}
           className='hidden md:block'
         />
@@ -198,6 +200,7 @@ export function Pricing() {
             vendors={vendors || []}
             groups={availableGroups}
             groupRatios={groupRatio}
+            groupDisplay={groupDisplay}
             models={models || []}
             hasActiveFilters={hasActiveFilters}
             activeFilterCount={activeFilterCount}

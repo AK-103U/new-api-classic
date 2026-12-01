@@ -216,6 +216,13 @@ export function getLobeIcon(
   )
 }
 
+export function hasLobeIcon(iconName: string | undefined | null): boolean {
+  const trimmedName = typeof iconName === 'string' ? iconName.trim() : ''
+  if (!trimmedName) return false
+  const baseKey = trimmedName.split('.')[0]
+  return Boolean(CUSTOM_ICONS[baseKey] || ICON_METADATA.has(baseKey))
+}
+
 // The selector uses the same installed icon registry as the renderer.
 export function getLobeIconNames(): string[] {
   const names = toc.flatMap((icon) =>

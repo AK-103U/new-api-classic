@@ -31,6 +31,7 @@ import {
   useMemo,
   useEffect,
   useCallback,
+  useRef,
   memo,
   type ReactNode,
 } from 'react'
@@ -79,10 +80,21 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { GroupIcon } from '@/features/pricing/components/group-icon'
+import {
+  GROUP_ICON_NONE,
+  parseGroupDisplayMap,
+  resolveGroupBadgeIcon,
+  resolveGroupIconKey,
+  sanitizeGroupDisplayConfig,
+  serializeGroupDisplayMap,
+} from '@/features/pricing/lib/group-display'
+import type { GroupDisplayConfig } from '@/features/pricing/types'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
 
 import { safeJsonParse } from '../utils/json-parser'
+import { GroupDisplaySheet } from './group-display-sheet'
 import { GroupSpecialUsableRulesEditor } from './group-special-usable-editor'
 
 export type GroupSettingsSection =
@@ -102,6 +114,7 @@ type GroupRatioVisualEditorProps = {
   autoGroups: string
   maxTokenAutoGroupsField: ReactNode
   groupSpecialUsableGroup: string
+  groupDisplay?: string
   onChange: (field: string, value: string) => void
 }
 
@@ -112,6 +125,7 @@ type GroupPricingRow = {
   topupRatio: string
   selectable: boolean
   description: string
+  display?: GroupDisplayConfig
 }
 
 type RegistryEntry = {
@@ -159,11 +173,13 @@ function parseNestedRatioMap(
 function buildGroupPricingRows(
   groupRatio: string,
   userUsableGroups: string,
-  topupGroupRatio: string
+  topupGroupRatio: string,
+  groupDisplay = '{}'
 ): GroupPricingRow[] {
   const ratioMap = parseRatioMap(groupRatio)
   const usableMap = parseUsableMap(userUsableGroups)
   const topupMap = parseRatioMap(topupGroupRatio)
+  const displayMap = parseGroupDisplayMap(groupDisplay)
   const names = new Set([
     ...Object.keys(ratioMap),
     ...Object.keys(usableMap),
@@ -177,13 +193,20 @@ function buildGroupPricingRows(
     topupRatio: Object.hasOwn(topupMap, name) ? String(topupMap[name]) : '',
     selectable: Object.hasOwn(usableMap, name),
     description: String(usableMap[name] ?? ''),
+    display: displayMap[name],
   }))
 }
 
-function serializeGroupPricingRows(rows: GroupPricingRow[]) {
+function serializeGroupPricingRows(
+  rows: GroupPricingRow[],
+  externalDisplay: Record<string, GroupDisplayConfig> = {}
+) {
   const groupRatio: Record<string, number> = {}
   const userUsableGroups: Record<string, string> = {}
   const topupGroupRatio: Record<string, number> = {}
+  const groupDisplay: Record<string, GroupDisplayConfig> = {
+    ...externalDisplay,
+  }
 
   for (const row of rows) {
     const name = row.name.trim()
@@ -196,12 +219,17 @@ function serializeGroupPricingRows(rows: GroupPricingRow[]) {
     if (topup !== '' && Number.isFinite(Number(topup))) {
       topupGroupRatio[name] = Number(topup)
     }
+    const sanitizedDisplay = sanitizeGroupDisplayConfig(row.display)
+    if (sanitizedDisplay) {
+      groupDisplay[name] = sanitizedDisplay
+    }
   }
 
   return {
     GroupRatio: JSON.stringify(groupRatio, null, 2),
     UserUsableGroups: JSON.stringify(userUsableGroups, null, 2),
     TopupGroupRatio: JSON.stringify(topupGroupRatio, null, 2),
+    GroupDisplay: serializeGroupDisplayMap(groupDisplay),
   }
 }
 
@@ -211,18 +239,35 @@ function groupPricingSignature(rows: GroupPricingRow[]): string {
     groupRatio: parseRatioMap(serialized.GroupRatio),
     userUsableGroups: parseUsableMap(serialized.UserUsableGroups),
     topupGroupRatio: parseRatioMap(serialized.TopupGroupRatio),
+    groupDisplay: parseGroupDisplayMap(serialized.GroupDisplay),
   })
 }
 
 function sourceGroupPricingSignature(
   groupRatio: string,
   userUsableGroups: string,
-  topupGroupRatio: string
+  topupGroupRatio: string,
+  groupDisplay = '{}'
 ): string {
+  const ratioMap = parseRatioMap(groupRatio)
+  const usableMap = parseUsableMap(userUsableGroups)
+  const topupMap = parseRatioMap(topupGroupRatio)
+  const displayMap = parseGroupDisplayMap(groupDisplay)
+  const managedDisplay: Record<string, GroupDisplayConfig> = {}
+  for (const name of new Set([
+    ...Object.keys(ratioMap),
+    ...Object.keys(usableMap),
+    ...Object.keys(topupMap),
+  ])) {
+    if (displayMap[name]) {
+      managedDisplay[name] = displayMap[name]
+    }
+  }
   return JSON.stringify({
-    groupRatio: parseRatioMap(groupRatio),
-    userUsableGroups: parseUsableMap(userUsableGroups),
-    topupGroupRatio: parseRatioMap(topupGroupRatio),
+    groupRatio: ratioMap,
+    userUsableGroups: usableMap,
+    topupGroupRatio: topupMap,
+    groupDisplay: managedDisplay,
   })
 }
 
@@ -277,6 +322,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   autoGroups,
   maxTokenAutoGroupsField,
   groupSpecialUsableGroup,
+  groupDisplay,
   onChange,
 }: GroupRatioVisualEditorProps) {
   const { t, i18n } = useTranslation()
@@ -370,6 +416,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
           groupRatio={groupRatio}
           userUsableGroups={userUsableGroups}
           topupGroupRatio={topupGroupRatio}
+          groupDisplay={groupDisplay}
           onChange={onChange}
           onShowDetail={setDetailGroup}
         />
@@ -466,6 +513,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
         groupGroupRatio={groupGroupRatio}
         autoGroups={autoGroupsList}
         groupSpecialUsableGroup={groupSpecialUsableGroup}
+        groupDisplay={groupDisplay}
       />
     </Tabs>
   )
@@ -475,6 +523,7 @@ type GroupPricingTableProps = {
   groupRatio: string
   userUsableGroups: string
   topupGroupRatio: string
+  groupDisplay?: string
   onChange: (field: string, value: string) => void
   onShowDetail: (name: string) => void
 }
@@ -483,42 +532,72 @@ function GroupPricingTable({
   groupRatio,
   userUsableGroups,
   topupGroupRatio,
+  groupDisplay,
   onChange,
   onShowDetail,
 }: GroupPricingTableProps) {
   const { t } = useTranslation()
   const [search, setSearch] = useState('')
+  const [displayTargetId, setDisplayTargetId] = useState<string | null>(null)
   const [rows, setRows] = useState<GroupPricingRow[]>(() =>
-    buildGroupPricingRows(groupRatio, userUsableGroups, topupGroupRatio)
+    buildGroupPricingRows(
+      groupRatio,
+      userUsableGroups,
+      topupGroupRatio,
+      groupDisplay
+    )
+  )
+  const previousRowNamesRef = useRef<Set<string>>(
+    new Set(rows.map((row) => row.name.trim()).filter(Boolean))
   )
 
   useEffect(() => {
     const incomingSignature = sourceGroupPricingSignature(
       groupRatio,
       userUsableGroups,
-      topupGroupRatio
+      topupGroupRatio,
+      groupDisplay
     )
     setRows((currentRows) => {
       if (groupPricingSignature(currentRows) === incomingSignature) {
         return currentRows
       }
-      return buildGroupPricingRows(
+      const nextRows = buildGroupPricingRows(
         groupRatio,
         userUsableGroups,
-        topupGroupRatio
+        topupGroupRatio,
+        groupDisplay
       )
+      previousRowNamesRef.current = new Set(
+        nextRows.map((row) => row.name.trim()).filter(Boolean)
+      )
+      return nextRows
     })
-  }, [groupRatio, userUsableGroups, topupGroupRatio])
+  }, [groupRatio, userUsableGroups, topupGroupRatio, groupDisplay])
 
   const emitRows = useCallback(
     (nextRows: GroupPricingRow[]) => {
+      const incomingDisplay = parseGroupDisplayMap(groupDisplay ?? '{}')
+      const externalDisplay: Record<string, GroupDisplayConfig> = {}
+      for (const [key, value] of Object.entries(incomingDisplay)) {
+        if (!previousRowNamesRef.current.has(key)) {
+          externalDisplay[key] = value
+        }
+      }
+      previousRowNamesRef.current = new Set(
+        nextRows.map((row) => row.name.trim()).filter(Boolean)
+      )
       setRows(nextRows)
-      const serialized = serializeGroupPricingRows(nextRows)
+      const serialized = serializeGroupPricingRows(nextRows, externalDisplay)
       onChange('GroupRatio', serialized.GroupRatio)
       onChange('UserUsableGroups', serialized.UserUsableGroups)
       onChange('TopupGroupRatio', serialized.TopupGroupRatio)
+      const baselineDisplay = serializeGroupDisplayMap(incomingDisplay)
+      if (serialized.GroupDisplay !== baselineDisplay) {
+        onChange('GroupDisplay', serialized.GroupDisplay)
+      }
     },
-    [onChange]
+    [groupDisplay, onChange]
   )
 
   const updateRow = useCallback(
@@ -529,6 +608,17 @@ function GroupPricingTable({
     ) => {
       emitRows(
         rows.map((row) => (row._id === id ? { ...row, [field]: value } : row))
+      )
+    },
+    [emitRows, rows]
+  )
+
+  const updateRowDisplay = useCallback(
+    (id: string, nextDisplay: GroupDisplayConfig | undefined) => {
+      emitRows(
+        rows.map((row) =>
+          row._id === id ? { ...row, display: nextDisplay } : row
+        )
       )
     },
     [emitRows, rows]
@@ -740,6 +830,58 @@ function GroupPricingTable({
                   ),
               },
               {
+                id: 'appearance',
+                header: t('Appearance'),
+                className: 'min-w-36',
+                cell: (row) => {
+                  const groupName = row.name.trim()
+                  const iconKey = resolveGroupIconKey(groupName, row.display)
+                  const badge = row.display?.badge
+                  const BadgeIcon = resolveGroupBadgeIcon(badge?.icon)
+                  const isDisabledIcon =
+                    row.display?.icon?.toLowerCase() === GROUP_ICON_NONE
+                  let statusLabel = t('Configure')
+                  if (isDisabledIcon) {
+                    statusLabel = t('No icon')
+                  } else if (row.display?.icon) {
+                    statusLabel = t('Custom')
+                  } else if (iconKey) {
+                    statusLabel = t('Auto')
+                  }
+                  return (
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      disabled={!groupName}
+                      onClick={() => setDisplayTargetId(row._id)}
+                      aria-label={t('Edit appearance for {{group}}', {
+                        group: groupName || row._id,
+                      })}
+                      className='h-8 max-w-full gap-1.5 px-2.5 text-xs'
+                    >
+                      {iconKey && (
+                        <span className='shrink-0'>
+                          <GroupIcon iconKey={iconKey} size={14} />
+                        </span>
+                      )}
+                      {badge?.label ? (
+                        <StatusBadge
+                          variant={badge.variant ?? 'info'}
+                          icon={BadgeIcon}
+                          label={badge.label}
+                          copyable={false}
+                        />
+                      ) : (
+                        <span className='text-muted-foreground truncate'>
+                          {statusLabel}
+                        </span>
+                      )}
+                    </Button>
+                  )
+                },
+              },
+              {
                 id: 'actions',
                 header: t('Actions'),
                 className: 'text-right',
@@ -778,6 +920,22 @@ function GroupPricingTable({
           )}
         </div>
       </CardContent>
+      <GroupDisplaySheet
+        target={(() => {
+          const targetRow = rows.find((row) => row._id === displayTargetId)
+          if (!targetRow) return null
+          return {
+            id: targetRow._id,
+            name: targetRow.name.trim(),
+            ratio: targetRow.ratio,
+            config: targetRow.display,
+          }
+        })()}
+        onOpenChange={(open) => {
+          if (!open) setDisplayTargetId(null)
+        }}
+        onApply={updateRowDisplay}
+      />
     </Card>
   )
 }
@@ -1263,6 +1421,7 @@ type GroupDetailSheetProps = {
   groupGroupRatio: string
   autoGroups: string[]
   groupSpecialUsableGroup: string
+  groupDisplay?: string
 }
 
 type VisibilityRule = {
@@ -1329,6 +1488,9 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
     }
 
     const autoIndex = props.autoGroups.indexOf(name)
+    const displayMap = parseGroupDisplayMap(props.groupDisplay ?? '{}')
+    const display = displayMap[name]
+    const resolvedIconKey = resolveGroupIconKey(name, display)
 
     return {
       ratio: entry?.ratio,
@@ -1339,6 +1501,8 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
       outgoingOverrides,
       visibilityRules,
       autoIndex,
+      display,
+      resolvedIconKey,
     }
   }, [
     name,
@@ -1348,6 +1512,7 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
     props.groupGroupRatio,
     props.autoGroups,
     props.groupSpecialUsableGroup,
+    props.groupDisplay,
   ])
 
   return (
@@ -1411,6 +1576,26 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
                       : t('Not included')}
                   </dd>
                 </div>
+                {(detail.resolvedIconKey || detail.display?.badge) && (
+                  <div className='flex items-center justify-between gap-4'>
+                    <dt className='text-muted-foreground'>{t('Appearance')}</dt>
+                    <dd className='flex items-center gap-1.5 font-medium'>
+                      {detail.resolvedIconKey && (
+                        <GroupIcon iconKey={detail.resolvedIconKey} size={14} />
+                      )}
+                      {detail.display?.badge?.label && (
+                        <StatusBadge
+                          variant={detail.display.badge.variant ?? 'info'}
+                          icon={resolveGroupBadgeIcon(
+                            detail.display.badge.icon
+                          )}
+                          label={detail.display.badge.label}
+                          copyable={false}
+                        />
+                      )}
+                    </dd>
+                  </div>
+                )}
               </dl>
             </section>
 

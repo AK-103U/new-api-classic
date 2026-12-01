@@ -266,6 +266,7 @@ export type ModelSettings = {
   MaxTokenAutoGroups: number
   DefaultUseAutoGroup: boolean
   'group_ratio_setting.group_special_usable_group': string
+  'group_ratio_setting.group_display': string
   'model_deployment.ionet.api_key': string
   'model_deployment.ionet.enabled': boolean
 }
@@ -306,6 +307,7 @@ export type BillingSettings = {
   MaxTokenAutoGroups: number
   DefaultUseAutoGroup: boolean
   'group_ratio_setting.group_special_usable_group': string
+  'group_ratio_setting.group_display': string
   PayAddress: string
   EpayId: string
   EpayKey: string
@@ -487,4 +489,25 @@ export type UpstreamRatiosResponse = {
     prices: PricingSyncModels
     test_results: TestResult[]
   }
+}
+
+export type GroupIconItem = {
+  key: string
+  icon_key: string
+  name: string
+  media_type: string
+  url: string
+  updated_at: number
+}
+
+export type GroupIconListResponse = {
+  success: boolean
+  message?: string
+  data?: GroupIconItem[]
+}
+
+export type GroupIconUploadResponse = {
+  success: boolean
+  message?: string
+  data?: GroupIconItem
 }

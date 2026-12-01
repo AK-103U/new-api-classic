@@ -21,6 +21,8 @@ import { api } from '@/lib/api'
 import type {
   ConfirmPaymentComplianceResponse,
   FetchUpstreamRatiosRequest,
+  GroupIconListResponse,
+  GroupIconUploadResponse,
   LogCleanupTask,
   SystemOptionsResponse,
   SystemTaskListResponse,
@@ -122,6 +124,26 @@ export async function fetchUpstreamRatios(request: FetchUpstreamRatiosRequest) {
   const res = await api.post<UpstreamRatiosResponse>(
     '/api/ratio_sync/fetch',
     request
+  )
+  return res.data
+}
+
+export async function listGroupIcons() {
+  const res = await api.get<GroupIconListResponse>('/api/option/group_icons')
+  return res.data
+}
+
+export async function uploadGroupIcon(name: string, dataUri: string) {
+  const res = await api.post<GroupIconUploadResponse>(
+    '/api/option/group_icons',
+    { name, data_uri: dataUri }
+  )
+  return res.data
+}
+
+export async function deleteGroupIcon(key: string) {
+  const res = await api.delete<UpdateOptionResponse>(
+    `/api/option/group_icons/${encodeURIComponent(key)}`
   )
   return res.data
 }

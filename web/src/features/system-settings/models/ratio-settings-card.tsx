@@ -36,6 +36,16 @@ import {
   type ModelPricingConfig,
 } from '@/features/model-pricing/api'
 import { pricingOptions } from '@/features/model-pricing/pricing'
+import {
+  ALLOWED_GROUP_BADGE_VARIANTS,
+  CUSTOM_GROUP_ICON_PREFIX,
+  GROUP_BADGE_ICON_MAP,
+  GROUP_ICON_NONE,
+  MAX_GROUP_BADGE_LABEL_LENGTH,
+  MAX_GROUP_BADGE_TOOLTIP_LENGTH,
+  MAX_GROUP_ICON_LENGTH,
+  parseCustomGroupIconRef,
+} from '@/features/pricing/lib/group-display'
 import { useMediaQuery } from '@/hooks'
 import { handleServerError } from '@/lib/handle-server-error'
 
@@ -131,6 +141,70 @@ const createModelSchema = (t: Translate) =>
     PluginBillingExpr: createJsonStringField(t),
   })
 
+function isValidGroupDisplayObject(parsed: unknown): boolean {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return false
+  }
+  for (const [groupName, value] of Object.entries(parsed)) {
+    if (!groupName.trim() || groupName.trim() !== groupName) return false
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return false
+    }
+    const entry = value as Record<string, unknown>
+    if (
+      entry.icon !== undefined &&
+      (typeof entry.icon !== 'string' ||
+        entry.icon.trim().length > MAX_GROUP_ICON_LENGTH ||
+        (entry.icon.trim().toLowerCase().startsWith(CUSTOM_GROUP_ICON_PREFIX) &&
+          !parseCustomGroupIconRef(entry.icon)))
+    ) {
+      return false
+    }
+    if (entry.badge !== undefined) {
+      if (
+        !entry.badge ||
+        typeof entry.badge !== 'object' ||
+        Array.isArray(entry.badge)
+      ) {
+        return false
+      }
+      const badge = entry.badge as Record<string, unknown>
+      if (
+        typeof badge.label !== 'string' ||
+        !badge.label.trim() ||
+        badge.label.trim().length > MAX_GROUP_BADGE_LABEL_LENGTH
+      ) {
+        return false
+      }
+      if (
+        badge.variant !== undefined &&
+        (typeof badge.variant !== 'string' ||
+          (badge.variant.trim() !== '' &&
+            !ALLOWED_GROUP_BADGE_VARIANTS.has(badge.variant.trim())))
+      ) {
+        return false
+      }
+      if (
+        badge.icon !== undefined &&
+        (typeof badge.icon !== 'string' ||
+          (badge.icon.trim() !== '' &&
+            badge.icon.trim() !== GROUP_ICON_NONE &&
+            !(badge.icon.trim() in GROUP_BADGE_ICON_MAP)))
+      ) {
+        return false
+      }
+      if (
+        badge.tooltip !== undefined &&
+        (typeof badge.tooltip !== 'string' ||
+          badge.tooltip.trim().length > MAX_GROUP_BADGE_TOOLTIP_LENGTH)
+      ) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
 const createGroupSchema = (t: Translate) =>
   z.object({
     GroupRatio: createJsonStringField(t),
@@ -146,6 +220,10 @@ const createGroupSchema = (t: Translate) =>
     MaxTokenAutoGroups: positiveIntegerSchema(t('Enter a positive integer')),
     DefaultUseAutoGroup: z.boolean(),
     GroupSpecialUsableGroup: createJsonStringField(t),
+    GroupDisplay: createJsonStringField(t, {
+      predicate: isValidGroupDisplayObject,
+      predicateMessage: 'Expected a valid group display JSON object',
+    }),
   })
 
 type ModelFormValues = z.infer<ReturnType<typeof createModelSchema>>
@@ -254,6 +332,7 @@ export function RatioSettingsCard({
     GroupSpecialUsableGroup: normalizeJsonString(
       groupDefaults.GroupSpecialUsableGroup
     ),
+    GroupDisplay: normalizeJsonString(groupDefaults.GroupDisplay) || '{}',
   })
   const modelSchema = useMemo(() => createModelSchema(t), [t])
   const groupSchema = useMemo(() => createGroupSchema(t), [t])
@@ -292,6 +371,7 @@ export function RatioSettingsCard({
       GroupSpecialUsableGroup: formatJsonForTextarea(
         groupDefaults.GroupSpecialUsableGroup
       ),
+      GroupDisplay: formatJsonForTextarea(groupDefaults.GroupDisplay || '{}'),
     },
   })
 
@@ -344,6 +424,7 @@ export function RatioSettingsCard({
       GroupSpecialUsableGroup: normalizeJsonString(
         groupDefaults.GroupSpecialUsableGroup
       ),
+      GroupDisplay: normalizeJsonString(groupDefaults.GroupDisplay) || '{}',
     }
 
     groupForm.reset({
@@ -356,6 +437,7 @@ export function RatioSettingsCard({
       GroupSpecialUsableGroup: formatJsonForTextarea(
         groupDefaults.GroupSpecialUsableGroup
       ),
+      GroupDisplay: formatJsonForTextarea(groupDefaults.GroupDisplay || '{}'),
     })
   }, [groupDefaults, groupForm])
 
@@ -422,12 +504,14 @@ export function RatioSettingsCard({
         GroupSpecialUsableGroup: normalizeJsonString(
           values.GroupSpecialUsableGroup
         ),
+        GroupDisplay: normalizeJsonString(values.GroupDisplay) || '{}',
       }
 
-      // Map form field names to API keys (most are 1:1, except GroupSpecialUsableGroup)
+      // Map form field names to API keys (most are 1:1, except nested config keys)
       const apiKeyMap: Record<string, string> = {
         GroupSpecialUsableGroup:
           'group_ratio_setting.group_special_usable_group',
+        GroupDisplay: 'group_ratio_setting.group_display',
       }
 
       const updates = (

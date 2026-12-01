@@ -51,6 +51,16 @@ const STATUS_RELATED_KEYS = new Set([
   'QuotaRemindThreshold',
 ])
 
+const PRICING_RELATED_KEYS = new Set([
+  'GroupRatio',
+  'GroupGroupRatio',
+  'UserUsableGroups',
+  'AutoGroups',
+  'group_ratio_setting.group_special_usable_group',
+  'group_ratio_setting.group_display',
+  'ExposeRatioEnabled',
+])
+
 export function useUpdateOption() {
   const queryClient = useQueryClient()
 
@@ -61,6 +71,10 @@ export function useUpdateOption() {
       if (data.success) {
         // Always refresh system-options
         queryClient.invalidateQueries({ queryKey: ['system-options'] })
+
+        if (PRICING_RELATED_KEYS.has(variables.key)) {
+          queryClient.invalidateQueries({ queryKey: ['pricing'] })
+        }
 
         // If updating frontend-display-related config, also refresh status
         if (STATUS_RELATED_KEYS.has(variables.key)) {
