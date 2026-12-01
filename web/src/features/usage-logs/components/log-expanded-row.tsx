@@ -246,14 +246,14 @@ export function LogExpandedRow({ log, isAdmin }: LogExpandedRowProps) {
 
   if (items.length === 0) {
     return (
-      <div className='py-2 px-4 text-xs text-muted-foreground italic'>
+      <div className='py-2 px-4 text-xs whitespace-normal text-muted-foreground italic'>
         {t('No additional details available')}
       </div>
     )
   }
 
   return (
-    <div className='bg-muted/30 border-y border-border/60 py-3.5 px-6 text-xs transition-colors'>
+    <div className='bg-muted/30 border-y border-border/60 py-3.5 px-6 text-xs whitespace-normal transition-colors'>
       <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-2.5'>
         {items.map((item) => {
           const isCopied = copiedKey === item.label && copiedText === item.copyable
@@ -262,11 +262,11 @@ export function LogExpandedRow({ log, isAdmin }: LogExpandedRowProps) {
             <div
               key={item.label}
               className={cn(
-                'flex items-baseline gap-2.5 leading-relaxed',
+                'flex min-w-0 items-baseline gap-2.5 leading-relaxed',
                 item.fullWidth && 'col-span-full'
               )}
             >
-              <span className='w-24 shrink-0 font-medium text-muted-foreground/80'>
+              <span className='min-w-24 max-w-[45%] shrink-0 font-medium wrap-anywhere text-muted-foreground/80'>
                 {item.label}:
               </span>
               <span className='min-w-0 flex-1 font-mono break-all text-foreground/90 selection:bg-primary/20'>

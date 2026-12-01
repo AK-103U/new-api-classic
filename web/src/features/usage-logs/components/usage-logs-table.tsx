@@ -322,7 +322,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
               <TableRow className='bg-muted/10 border-b border-border/70 hover:bg-muted/15'>
                 <TableCell
                   colSpan={row.getVisibleCells().length}
-                  className='p-0'
+                  className='p-0 whitespace-normal'
                 >
                   <LogExpandedRow log={log} isAdmin={isAdmin} />
                 </TableCell>
