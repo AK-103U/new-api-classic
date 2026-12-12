@@ -48,3 +48,21 @@ test('an admin-configured Simple Icon still resolves through the lazy icon loade
   const title = await screen.findByTitle('Configured Alipay')
   expect(title.closest('svg')).toHaveClass('h-4', 'w-4')
 })
+
+test('an uploaded coin icon stored as an image data URL renders as that image', () => {
+  const icon = 'data:image/png;base64,iVBORw0KGgo='
+  render(getPaymentIcon(PAYMENT_TYPES.NOWPAYMENTS, 'h-4 w-4', icon, 'USDT'))
+  expect(screen.getByRole('img', { name: 'USDT' })).toHaveAttribute('src', icon)
+})
+
+test('a data URL that is not an uploaded image type is never used as an image source', () => {
+  const { container } = render(
+    getPaymentIcon(
+      PAYMENT_TYPES.NOWPAYMENTS,
+      'h-4 w-4',
+      'data:text/html;base64,PHNjcmlwdD4=',
+      'USDT'
+    )
+  )
+  expect(container.querySelector('img')).toBeNull()
+})

@@ -30,6 +30,7 @@ import type {
   TopupInfo,
   PresetAmount,
   CreemProduct,
+  NowPaymentsPayCurrency,
   PaymentMethod,
   WaffoPayMethod,
 } from '../types'
@@ -98,6 +99,22 @@ function parseWaffoPayMethods(data: unknown): WaffoPayMethod[] {
         typeof item.payMethodName === 'string' ? item.payMethodName : undefined,
     }))
     .filter((item) => item.name)
+}
+
+function parseNowPaymentsPayCurrencies(
+  data: unknown
+): NowPaymentsPayCurrency[] {
+  return parseJsonArray(data)
+    .filter(
+      (item): item is Record<string, unknown> =>
+        !!item && typeof item === 'object'
+    )
+    .map((item) => ({
+      name: typeof item.name === 'string' ? item.name : '',
+      code: typeof item.code === 'string' ? item.code : '',
+      icon: typeof item.icon === 'string' && item.icon ? item.icon : undefined,
+    }))
+    .filter((item) => item.name && item.code)
 }
 
 function parseCreemProducts(data: unknown): CreemProduct[] {
@@ -192,6 +209,9 @@ export function useTopupInfo() {
         creem_products: parseCreemProducts(response.data.creem_products),
         waffo_pay_methods: parseWaffoPayMethods(
           response.data.waffo_pay_methods
+        ),
+        nowpayments_pay_currencies: parseNowPaymentsPayCurrencies(
+          response.data.nowpayments_pay_currencies
         ),
       }
 

@@ -22,8 +22,16 @@ import { toast } from 'sonner'
 
 import { handleServerError } from '@/lib/handle-server-error'
 
-import { requestWaffoPancakePayment, isApiSuccess } from '../api'
+import { isApiSuccess } from '../api'
 import { getPaymentErrorTranslation } from '../lib'
+import type {
+  HostedCheckoutPaymentRequest,
+  HostedCheckoutPaymentResponse,
+} from '../types'
+
+type HostedCheckoutRequester = (
+  request: HostedCheckoutPaymentRequest
+) => Promise<HostedCheckoutPaymentResponse>
 
 function getCheckoutUrl(data: unknown): string | null {
   if (!data || typeof data !== 'object') {
@@ -66,22 +74,29 @@ function getErrorMessage(message: string | undefined, data: unknown): string {
 }
 
 /**
- * Hook for the Waffo Pancake hosted-checkout flow.
+ * Hook for gateways that answer with a hosted checkout_url (Waffo Pancake,
+ * NOWPayments). requestCheckout must be a stable module-level function.
  *
  * Same-tab redirect (window.location.href) rather than window.open: the
  * user-gesture context is lost across the await, so popups get blocked.
  */
-export function useWaffoPancakePayment() {
+export function useHostedCheckoutPayment(
+  requestCheckout: HostedCheckoutRequester
+) {
   const [processing, setProcessing] = useState(false)
 
-  const processWaffoPancakePayment = useCallback(
-    async (topupAmount: number) => {
+  const processCheckoutPayment = useCallback(
+    async (topupAmount: number, payCurrency?: string) => {
       setProcessing(true)
 
       try {
-        const response = await requestWaffoPancakePayment({
+        const request: HostedCheckoutPaymentRequest = {
           amount: Math.floor(topupAmount),
-        })
+        }
+        if (payCurrency) {
+          request.pay_currency = payCurrency
+        }
+        const response = await requestCheckout(request)
 
         if (isApiSuccess(response)) {
           const checkoutUrl = getCheckoutUrl(response.data)
@@ -110,8 +125,8 @@ export function useWaffoPancakePayment() {
         setProcessing(false)
       }
     },
-    []
+    [requestCheckout]
   )
 
-  return { processing, processWaffoPancakePayment }
+  return { processing, processCheckoutPayment }
 }

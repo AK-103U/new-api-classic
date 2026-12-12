@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Plus } from 'lucide-react'
-import { type ChangeEvent, useRef, type SetStateAction, useState } from 'react'
+import { type SetStateAction, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -32,6 +32,7 @@ import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
 
 import { SettingsSwitchField } from '../components/settings-form-layout'
+import { PaymentIconField } from './payment-icon-field'
 
 export interface WaffoSettingsValues {
   WaffoEnabled: boolean
@@ -77,7 +78,6 @@ export function WaffoSettingsSection({
   onPayMethodsChange,
 }: Props) {
   const { t } = useTranslation()
-  const iconFileInputRef = useRef<HTMLInputElement | null>(null)
   const [methodDialogOpen, setMethodDialogOpen] = useState(false)
   const [editingIdx, setEditingIdx] = useState(-1)
   const [methodForm, setMethodForm] = useState<PayMethod>({
@@ -111,32 +111,6 @@ export function WaffoSettingsSection({
       )
     }
     setMethodDialogOpen(false)
-  }
-
-  const handleIconFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-
-    if (!file) {
-      return
-    }
-
-    const maxIconSize = 100 * 1024
-
-    if (file.size > maxIconSize) {
-      toast.error(t('Icon file must be 100 KB or smaller'))
-      event.target.value = ''
-      return
-    }
-
-    const reader = new FileReader()
-    reader.addEventListener('load', () => {
-      setMethodForm((previous) => ({
-        ...previous,
-        icon: typeof reader.result === 'string' ? reader.result : '',
-      }))
-    })
-    reader.readAsDataURL(file)
-    event.target.value = ''
   }
 
   return (
@@ -417,55 +391,11 @@ export function WaffoSettingsSection({
               }
             />
           </div>
-          <div className='grid gap-2'>
-            <Label>{t('Icon')}</Label>
-            <div className='flex items-center gap-3'>
-              {methodForm.icon ? (
-                <img
-                  src={methodForm.icon}
-                  alt={methodForm.name || t('Icon')}
-                  className='h-10 w-10 rounded border object-contain p-1'
-                />
-              ) : (
-                <div className='bg-muted text-muted-foreground flex h-10 w-10 items-center justify-center rounded border text-xs'>
-                  {t('Icon')}
-                </div>
-              )}
-              <input
-                ref={iconFileInputRef}
-                type='file'
-                accept='image/png,image/jpeg,image/svg+xml,image/webp'
-                className='hidden'
-                onChange={handleIconFileChange}
-              />
-              <Button
-                type='button'
-                variant='outline'
-                onClick={() => iconFileInputRef.current?.click()}
-              >
-                {t('Upload')}
-              </Button>
-              {methodForm.icon ? (
-                <Button
-                  type='button'
-                  variant='outline'
-                  onClick={() =>
-                    setMethodForm((previous) => ({
-                      ...previous,
-                      icon: '',
-                    }))
-                  }
-                >
-                  {t('Clear')}
-                </Button>
-              ) : null}
-            </div>
-            <p className='text-muted-foreground text-xs'>
-              {t(
-                'Supports PNG, JPG, SVG, or WebP. Recommended size: 128×128 or smaller.'
-              )}
-            </p>
-          </div>
+          <PaymentIconField
+            value={methodForm.icon}
+            alt={methodForm.name || t('Icon')}
+            onChange={(icon) => setMethodForm((p) => ({ ...p, icon }))}
+          />
           <div className='grid gap-1.5'>
             <Label>{t('Payment method type')}</Label>
             <Input

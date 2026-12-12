@@ -353,3 +353,52 @@ func TestRechargeEpayEnforcesFinalWalletQuotaLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestRechargeNowPaymentsCreditsMatchingPriceExactlyOnce(t *testing.T) {
+	truncateTables(t)
+
+	oldQuotaPerUnit := common.QuotaPerUnit
+	common.QuotaPerUnit = 500000
+	t.Cleanup(func() { common.QuotaPerUnit = oldQuotaPerUnit })
+
+	user := insertUserForPaymentGuardTest(t, 601, 0)
+	insertTopUpForPaymentGuardTest(t, "NOWPAY-ONCE", user.Id, PaymentProviderNowPayments)
+
+	// NOWPayments reports the invoice price without trailing zeros.
+	alreadyDone, err := RechargeNowPayments("NOWPAY-ONCE", "9.990", "127.0.0.1")
+	require.NoError(t, err)
+	assert.False(t, alreadyDone)
+	assert.Equal(t, common.TopUpStatusSuccess, getTopUpStatusForPaymentGuardTest(t, "NOWPAY-ONCE"))
+	assert.Equal(t, 2*500000, getUserQuotaForPaymentGuardTest(t, user.Id))
+
+	alreadyDone, err = RechargeNowPayments("NOWPAY-ONCE", "9.99", "127.0.0.1")
+	require.NoError(t, err)
+	assert.True(t, alreadyDone)
+	assert.Equal(t, 2*500000, getUserQuotaForPaymentGuardTest(t, user.Id))
+}
+
+func TestRechargeNowPaymentsLeavesOrderPendingOnRejectedCallback(t *testing.T) {
+	testCases := []struct {
+		name            string
+		paymentProvider string
+		priceAmount     string
+		wantErr         error
+	}{
+		{name: "price below the order price", paymentProvider: PaymentProviderNowPayments, priceAmount: "9.98", wantErr: ErrTopUpAmountMismatch},
+		{name: "price missing", paymentProvider: PaymentProviderNowPayments, priceAmount: "", wantErr: ErrTopUpAmountMismatch},
+		{name: "order from another gateway", paymentProvider: PaymentProviderStripe, priceAmount: "9.99", wantErr: ErrPaymentMethodMismatch},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			truncateTables(t)
+			user := insertUserForPaymentGuardTest(t, 602, 0)
+			insertTopUpForPaymentGuardTest(t, "NOWPAY-REJECT", user.Id, tc.paymentProvider)
+
+			alreadyDone, err := RechargeNowPayments("NOWPAY-REJECT", tc.priceAmount, "127.0.0.1")
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.False(t, alreadyDone)
+			assert.Equal(t, common.TopUpStatusPending, getTopUpStatusForPaymentGuardTest(t, "NOWPAY-REJECT"))
+			assert.Zero(t, getUserQuotaForPaymentGuardTest(t, user.Id))
+		})
+	}
+}

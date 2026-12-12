@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
-import { CreditCard, Landmark } from 'lucide-react'
+import { Bitcoin, CreditCard, Landmark } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { IconAlipay, IconWeChat, IconStripe } from '@/assets/brand-icons'
@@ -56,11 +56,19 @@ function normalizeHttpIconUrl(raw: string | undefined | null): string | null {
 }
 
 /**
+ * Admin upload fields (Waffo pay methods, NOWPayments coins) store the icon as
+ * a base64 data URL. Only the image types those fields accept are rendered;
+ * any other data: URL is rejected.
+ */
+const UPLOADED_ICON_DATA_URL =
+  /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/
+
+/**
  * Get payment method icon component
  *
- * When icon is provided, render a safe http(s) image URL or resolve it as a
- * react-icons component name. Invalid configured icons intentionally render
- * nothing instead of falling back to the payment type.
+ * When icon is provided, render a safe https or uploaded image, or resolve it
+ * as a react-icons component name. Invalid configured icons intentionally
+ * render nothing instead of falling back to the payment type.
  */
 export function getPaymentIcon(
   paymentType: string | undefined,
@@ -69,7 +77,9 @@ export function getPaymentIcon(
   altName?: string
 ): ReactNode {
   const iconValue = icon?.trim()
-  const safeIconUrl = normalizeHttpIconUrl(iconValue)
+  const safeIconUrl =
+    normalizeHttpIconUrl(iconValue) ??
+    (iconValue && UPLOADED_ICON_DATA_URL.test(iconValue) ? iconValue : null)
   if (safeIconUrl) {
     return (
       <img
@@ -153,6 +163,13 @@ export function getPaymentIcon(
             className='hidden h-full w-full object-contain dark:block'
           />
         </span>
+      )
+    case PAYMENT_TYPES.NOWPAYMENTS:
+      return (
+        <Bitcoin
+          className={className}
+          style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.NOWPAYMENTS] }}
+        />
       )
     default:
       return <CreditCard className={className} />

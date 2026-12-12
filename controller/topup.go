@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,10 +28,11 @@ import (
 func GetTopUpInfo(c *gin.Context) {
 	complianceConfirmed := operation_setting.IsPaymentComplianceConfirmed()
 
-	// 获取支付方式
-	payMethods := operation_setting.PayMethods
-	if !complianceConfirmed {
-		payMethods = []map[string]string{}
+	// Only expose configured Epay methods. Append hosted gateways to a request-local slice.
+	enableEpay := isEpayTopUpEnabled()
+	payMethods := []map[string]string{}
+	if enableEpay {
+		payMethods = slices.Clone(operation_setting.PayMethods)
 	}
 
 	// 如果启用了 Stripe 支付，添加到支付方法列表
@@ -98,12 +100,25 @@ func GetTopUpInfo(c *gin.Context) {
 		}
 	}
 
+	enableNowPayments := isNowPaymentsTopUpEnabled()
+	if enableNowPayments && !slices.ContainsFunc(payMethods, func(method map[string]string) bool {
+		return method["type"] == model.PaymentMethodNowPayments
+	}) {
+		payMethods = append(payMethods, map[string]string{
+			"name":      "NOWPayments",
+			"type":      model.PaymentMethodNowPayments,
+			"color":     "#64ACFF",
+			"min_topup": strconv.Itoa(setting.NowPaymentsMinTopUp),
+		})
+	}
+
 	data := gin.H{
-		"enable_online_topup":              isEpayTopUpEnabled(),
+		"enable_online_topup":              enableEpay,
 		"enable_stripe_topup":              isStripeTopUpEnabled(),
 		"enable_creem_topup":               isCreemTopUpEnabled(),
 		"enable_waffo_topup":               enableWaffo,
 		"enable_waffo_pancake_topup":       enableWaffoPancake,
+		"enable_nowpayments_topup":         enableNowPayments,
 		"enable_redemption":                complianceConfirmed,
 		"payment_compliance_confirmed":     complianceConfirmed,
 		"payment_compliance_terms_version": operation_setting.CurrentComplianceTermsVersion,
@@ -119,9 +134,15 @@ func GetTopUpInfo(c *gin.Context) {
 		"stripe_min_topup":        setting.StripeMinTopUp,
 		"waffo_min_topup":         setting.WaffoMinTopUp,
 		"waffo_pancake_min_topup": setting.WaffoPancakeMinTopUp,
+		"nowpayments_min_topup":   setting.NowPaymentsMinTopUp,
 		"amount_options":          operation_setting.GetPaymentSetting().AmountOptions,
 		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
 		"topup_link":              common.TopUpLink,
+	}
+	if enableNowPayments {
+		data["nowpayments_price_currency"] = strings.ToUpper(strings.TrimSpace(setting.NowPaymentsPriceCurrency))
+		data["nowpayments_unit_price"] = topUpUnitPrice(c.GetString("user_group"), setting.NowPaymentsUnitPrice).InexactFloat64()
+		data["nowpayments_pay_currencies"] = setting.NowPaymentsPayCurrencies
 	}
 	common.ApiSuccess(c, data)
 }
@@ -199,6 +220,44 @@ func getPayMoney(amount int64, group string) float64 {
 	payMoney := dAmount.Mul(dPrice).Mul(dTopupGroupRatio).Mul(dDiscount)
 
 	return payMoney.InexactFloat64()
+}
+
+// topUpUnitPrice is the effective price per requested unit before preset discounts.
+func topUpUnitPrice(group string, unitPrice float64) decimal.Decimal {
+	ratio := common.GetTopupGroupRatio(group)
+	if ratio == 0 {
+		ratio = 1
+	}
+	price := decimal.NewFromFloat(unitPrice).Mul(decimal.NewFromFloat(ratio))
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
+		price = price.Div(decimal.NewFromFloat(common.QuotaPerUnit))
+	}
+	return price
+}
+
+func getUnitPricePayMoney(amount int64, group string, unitPrice float64) decimal.Decimal {
+	price := topUpUnitPrice(group, unitPrice).Mul(decimal.NewFromInt(amount))
+	if discount := operation_setting.GetPaymentSetting().AmountDiscount[int(amount)]; discount > 0 {
+		price = price.Mul(decimal.NewFromFloat(discount))
+	}
+	return price
+}
+
+// normalizeTopUpAmount converts a requested amount to the display units a
+// TopUp row stores, so settlement credits Amount * QuotaPerUnit in every
+// quota display mode. A tokens-mode amount below one unit stores one unit.
+func normalizeTopUpAmount(amount int64) int64 {
+	if operation_setting.GetQuotaDisplayType() != operation_setting.QuotaDisplayTypeTokens {
+		return amount
+	}
+
+	normalized := decimal.NewFromInt(amount).
+		Div(decimal.NewFromFloat(common.QuotaPerUnit)).
+		IntPart()
+	if normalized < 1 {
+		return 1
+	}
+	return normalized
 }
 
 func getMinTopup() int64 {
