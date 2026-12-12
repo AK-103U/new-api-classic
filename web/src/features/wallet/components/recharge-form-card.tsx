@@ -393,9 +393,12 @@ export function RechargeFormCard({
                           ) : (
                             getPaymentIcon(
                               method.type,
-                              'h-4 w-4',
+                              // Coin logos carry a chain badge that needs
+                              // the larger size to stay legible.
+                              method.pay_currency ? 'h-6 w-6' : 'h-4 w-4',
                               method.icon,
-                              method.name
+                              method.name,
+                              method.pay_currency
                             )
                           )}
                           <span className='flex min-w-0 flex-col items-start gap-0.5'>

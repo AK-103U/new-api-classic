@@ -21,6 +21,8 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import tronNetworkLogo from '@/assets/crypto-icons/networks/tron.svg'
+import usdtLogo from '@/assets/crypto-icons/tokens/usdt.svg'
 import { api } from '@/lib/api'
 
 import { Wallet } from '..'
@@ -83,6 +85,23 @@ it('does not open payment confirmation when the gateway rejects the quote', asyn
     expect.anything()
   )
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+})
+
+it('shows each coin button with its built-in coin logo and chain badge at the larger size', async () => {
+  renderWallet({
+    nowpayments_pay_currencies: [
+      { name: 'USDT (TRC-20)', code: 'usdttrc20', icon: '' },
+    ],
+  })
+
+  const button = await screen.findByRole('button', { name: 'USDT (TRC-20)' })
+  const coinLogo = within(button).getByRole('img', { name: 'USDT (TRC-20)' })
+  expect(coinLogo).toHaveAttribute('src', usdtLogo)
+  expect(coinLogo.parentElement).toHaveClass('h-6', 'w-6')
+  expect(button.querySelector('img[aria-hidden="true"]')).toHaveAttribute(
+    'src',
+    tronNetworkLogo
+  )
 })
 
 it('orders a NOWPayments invoice locked to the coin picked in the wallet', async () => {

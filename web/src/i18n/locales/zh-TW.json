@@ -3672,6 +3672,7 @@
     "No pay currencies configured": "未設定付款幣種",
     "Currency code": "幣種代碼",
     "NOWPayments ticker, such as usdtbsc or usdttrc20. Enable the coin in your NOWPayments account first.": "NOWPayments 的幣種代碼，例如 usdtbsc、usdttrc20。請先在 NOWPayments 帳戶中啟用該幣種。",
+    "Leave the icon empty to use the built-in coin logo with its chain badge for common coins such as usdtbsc and usdttrc20.": "圖示留空時，常見幣種（如 usdtbsc、usdttrc20）會使用內建的幣種圖示，並在右下角顯示公鏈角標。",
     "Leave blank unless rotating the secret": "除非正在輪換金鑰，否則留空",
     "Leave empty for fallback": "留空作為兜底",
     "Leave empty for never expires": "留空表示永不失效",

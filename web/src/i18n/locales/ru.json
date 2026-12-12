@@ -3672,6 +3672,7 @@
     "No pay currencies configured": "Валюты оплаты не настроены",
     "Currency code": "Код валюты",
     "NOWPayments ticker, such as usdtbsc or usdttrc20. Enable the coin in your NOWPayments account first.": "Тикер NOWPayments, например usdtbsc или usdttrc20. Сначала включите эту монету в аккаунте NOWPayments.",
+    "Leave the icon empty to use the built-in coin logo with its chain badge for common coins such as usdtbsc and usdttrc20.": "Оставьте значок пустым, чтобы для популярных монет, например usdtbsc и usdttrc20, использовался встроенный логотип монеты со значком её сети.",
     "Leave blank unless rotating the secret": "Оставьте пустым, если не меняете секрет",
     "Leave empty for fallback": "Оставьте пустым для резерва",
     "Leave empty for never expires": "Оставьте пустым для бессрочного действия",

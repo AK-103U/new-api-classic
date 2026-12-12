@@ -27,6 +27,8 @@ import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PAYMENT_TYPES } from '@/features/wallet/constants'
+import { getPaymentIcon } from '@/features/wallet/lib/ui'
 
 import { PaymentIconField } from './payment-icon-field'
 
@@ -138,14 +140,12 @@ export function NowPaymentsPayCurrenciesEditor(
               id: 'icon',
               header: t('Icon'),
               cell: (currency) =>
-                currency.icon ? (
-                  <img
-                    src={currency.icon}
-                    alt={currency.name}
-                    className='h-6 w-6 rounded object-contain'
-                  />
-                ) : (
-                  <span className='text-muted-foreground'>-</span>
+                getPaymentIcon(
+                  PAYMENT_TYPES.NOWPAYMENTS,
+                  'h-6 w-6',
+                  currency.icon,
+                  currency.name,
+                  currency.code
                 ),
             },
             {
@@ -239,11 +239,20 @@ export function NowPaymentsPayCurrenciesEditor(
               )}
             </p>
           </div>
-          <PaymentIconField
-            value={form.icon}
-            alt={form.name || t('Icon')}
-            onChange={(icon) => setForm((previous) => ({ ...previous, icon }))}
-          />
+          <div className='grid gap-1.5'>
+            <PaymentIconField
+              value={form.icon}
+              alt={form.name || t('Icon')}
+              onChange={(icon) =>
+                setForm((previous) => ({ ...previous, icon }))
+              }
+            />
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'Leave the icon empty to use the built-in coin logo with its chain badge for common coins such as usdtbsc and usdttrc20.'
+              )}
+            </p>
+          </div>
         </div>
       </Dialog>
     </>

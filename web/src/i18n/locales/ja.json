@@ -3672,6 +3672,7 @@
     "No pay currencies configured": "支払い通貨が設定されていません",
     "Currency code": "通貨コード",
     "NOWPayments ticker, such as usdtbsc or usdttrc20. Enable the coin in your NOWPayments account first.": "NOWPayments のティッカー（例：usdtbsc、usdttrc20）。先に NOWPayments アカウントでその通貨を有効にしてください。",
+    "Leave the icon empty to use the built-in coin logo with its chain badge for common coins such as usdtbsc and usdttrc20.": "アイコンを空欄にすると、usdtbsc や usdttrc20 などの主要な通貨では、内蔵の通貨ロゴと右下のチェーンバッジが表示されます。",
     "Leave blank unless rotating the secret": "シークレットをローテーションする場合を除き、空白のままにしてください",
     "Leave empty for fallback": "フォールバックは空のまま",
     "Leave empty for never expires": "期限切れなしにするには空のままにしてください",

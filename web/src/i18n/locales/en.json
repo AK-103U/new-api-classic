@@ -3672,6 +3672,7 @@
     "No pay currencies configured": "No pay currencies configured",
     "Currency code": "Currency code",
     "NOWPayments ticker, such as usdtbsc or usdttrc20. Enable the coin in your NOWPayments account first.": "NOWPayments ticker, such as usdtbsc or usdttrc20. Enable the coin in your NOWPayments account first.",
+    "Leave the icon empty to use the built-in coin logo with its chain badge for common coins such as usdtbsc and usdttrc20.": "Leave the icon empty to use the built-in coin logo with its chain badge for common coins such as usdtbsc and usdttrc20.",
     "Leave blank unless rotating the secret": "Leave blank unless rotating the secret",
     "Leave empty for fallback": "Leave empty for fallback",
     "Leave empty for never expires": "Leave empty for never expires",

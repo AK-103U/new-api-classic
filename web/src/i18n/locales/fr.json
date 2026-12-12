@@ -3672,6 +3672,7 @@
     "No pay currencies configured": "Aucune devise de paiement configurée",
     "Currency code": "Code de la devise",
     "NOWPayments ticker, such as usdtbsc or usdttrc20. Enable the coin in your NOWPayments account first.": "Code NOWPayments, par exemple usdtbsc ou usdttrc20. Activez d'abord cette cryptomonnaie dans votre compte NOWPayments.",
+    "Leave the icon empty to use the built-in coin logo with its chain badge for common coins such as usdtbsc and usdttrc20.": "Laissez l'icône vide pour utiliser le logo intégré de la cryptomonnaie avec le badge de sa blockchain pour les cryptomonnaies courantes comme usdtbsc et usdttrc20.",
     "Leave blank unless rotating the secret": "Laissez vide, sauf si vous faites pivoter le secret",
     "Leave empty for fallback": "Laisser vide pour le repli",
     "Leave empty for never expires": "Laissez vide pour qu'il n'expire jamais",

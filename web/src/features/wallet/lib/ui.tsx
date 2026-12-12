@@ -22,8 +22,10 @@ import type { ReactNode } from 'react'
 
 import { IconAlipay, IconWeChat, IconStripe } from '@/assets/brand-icons'
 import { ReactIconByName } from '@/components/react-icon-by-name'
+import { cn } from '@/lib/utils'
 
 import { PAYMENT_TYPES, PAYMENT_ICON_COLORS } from '../constants'
+import { getNowPaymentsCurrencyIcon } from './crypto-icons'
 
 // ============================================================================
 // UI Helper Functions
@@ -68,13 +70,15 @@ const UPLOADED_ICON_DATA_URL =
  *
  * When icon is provided, render a safe https or uploaded image, or resolve it
  * as a react-icons component name. Invalid configured icons intentionally
- * render nothing instead of falling back to the payment type.
+ * render nothing instead of falling back to the payment type. Without one, a
+ * NOWPayments coin with a built-in logo shows that logo with its chain badge.
  */
 export function getPaymentIcon(
   paymentType: string | undefined,
   className: string = 'h-4 w-4',
   icon?: string,
-  altName?: string
+  altName?: string,
+  payCurrency?: string
 ): ReactNode {
   const iconValue = icon?.trim()
   const safeIconUrl =
@@ -100,6 +104,30 @@ export function getPaymentIcon(
         className={className}
         title={altName || paymentType || iconValue}
       />
+    )
+  }
+
+  const coinIcon =
+    paymentType === PAYMENT_TYPES.NOWPAYMENTS
+      ? getNowPaymentsCurrencyIcon(payCurrency)
+      : null
+  if (coinIcon) {
+    return (
+      <span className={cn('relative inline-flex shrink-0', className)}>
+        <img
+          src={coinIcon.token}
+          alt={altName || payCurrency}
+          className='h-full w-full rounded-full'
+        />
+        {coinIcon.network && (
+          <img
+            src={coinIcon.network}
+            alt=''
+            aria-hidden='true'
+            className='ring-background absolute -right-[15%] -bottom-[15%] h-1/2 w-1/2 rounded-full ring-2'
+          />
+        )}
+      </span>
     )
   }
 

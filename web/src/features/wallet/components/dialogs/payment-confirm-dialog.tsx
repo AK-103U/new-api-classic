@@ -133,9 +133,10 @@ export function PaymentConfirmDialog({
               <div className='flex items-center gap-2'>
                 {getPaymentIcon(
                   paymentMethod?.type,
-                  'h-4 w-4',
+                  paymentMethod?.pay_currency ? 'h-5 w-5' : 'h-4 w-4',
                   paymentMethod?.icon,
-                  paymentMethod?.name
+                  paymentMethod?.name,
+                  paymentMethod?.pay_currency
                 )}
                 <span className='font-medium'>{paymentMethod?.name}</span>
               </div>
