@@ -1,8 +1,10 @@
 package setting
 
 import (
+	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -18,6 +20,10 @@ var (
 	NowPaymentsReturnUrl     = ""
 	NowPaymentsUnitPrice     = 1.0
 	NowPaymentsMinTopUp      = 1
+	// NowPaymentsOrderExpireMinutes is how long an unpaid order counts against
+	// the per-user unpaid order limit before the wallet marks it expired. The
+	// invoice itself stays payable on NOWPayments, which settles it later.
+	NowPaymentsOrderExpireMinutes = 30
 	// NowPaymentsPayCurrencies is the coin list the wallet offers. When it is
 	// empty the customer picks the coin on the NOWPayments invoice page.
 	NowPaymentsPayCurrencies []NowPaymentsPayCurrency
@@ -33,7 +39,10 @@ type NowPaymentsPayCurrency struct {
 }
 
 const (
-	maxNowPaymentsPayCurrencies = 50
+	// NOWPayments waits up to 7 days for a payment, so a longer local expiry
+	// would only keep an abandoned order holding one of the user's slots.
+	maxNowPaymentsOrderExpireMinutes = 7 * 24 * 60
+	maxNowPaymentsPayCurrencies      = 50
 	// An uploaded icon is a data URL of a file of at most 100 KB.
 	maxNowPaymentsPayCurrencyIconLength = 140 * 1024
 )
@@ -47,6 +56,17 @@ var nowPaymentsIconDataURLPrefixes = []string{
 	"data:image/jpeg;base64,",
 	"data:image/webp;base64,",
 	"data:image/svg+xml;base64,",
+}
+
+func ValidateNowPaymentsOrderExpireMinutes(value string) error {
+	minutes, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || minutes < 1 || minutes > maxNowPaymentsOrderExpireMinutes {
+		return common.NewMessage("Order expiry must be between {{min}} and {{max}} minutes", map[string]any{
+			"min": 1,
+			"max": maxNowPaymentsOrderExpireMinutes,
+		})
+	}
+	return nil
 }
 
 // ParseNowPaymentsPayCurrencies validates the administrator's coin list and
@@ -81,9 +101,13 @@ func ParseNowPaymentsPayCurrencies(jsonStr string) ([]NowPaymentsPayCurrency, er
 		if currency.Icon == "" {
 			continue
 		}
-		validIcon := strings.HasPrefix(currency.Icon, "https://") ||
+		// Mirrors what the wallet renders as an image: an https URL without
+		// userinfo, or an uploaded data URL with a payload.
+		iconURL, err := url.Parse(currency.Icon)
+		validIcon := (err == nil && strings.HasPrefix(currency.Icon, "https://") && iconURL.Host != "" && iconURL.User == nil) ||
 			slices.ContainsFunc(nowPaymentsIconDataURLPrefixes, func(prefix string) bool {
-				return strings.HasPrefix(currency.Icon, prefix)
+				payload, found := strings.CutPrefix(currency.Icon, prefix)
+				return found && payload != ""
 			})
 		if !validIcon || len(currency.Icon) > maxNowPaymentsPayCurrencyIconLength {
 			return nil, common.NewMessage("Invalid pay currency icon: {{name}}", map[string]any{"name": currency.Name})

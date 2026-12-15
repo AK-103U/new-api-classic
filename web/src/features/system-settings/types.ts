@@ -364,6 +364,7 @@ export type BillingSettings = {
   NowPaymentsPriceCurrency: string
   NowPaymentsUnitPrice: number
   NowPaymentsMinTopUp: number
+  NowPaymentsOrderExpireMinutes: number
   NowPaymentsReturnUrl: string
   NowPaymentsPayCurrencies: string
   'checkin_setting.enabled': boolean

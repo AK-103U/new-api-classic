@@ -28,7 +28,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { PAYMENT_TYPES } from '@/features/wallet/constants'
-import { getPaymentIcon } from '@/features/wallet/lib/ui'
+import {
+  getPaymentIcon,
+  getPaymentIconImageSrc,
+} from '@/features/wallet/lib/ui'
 
 import { PaymentIconField } from './payment-icon-field'
 
@@ -39,8 +42,9 @@ export type NowPaymentsPayCurrency = {
   icon: string
 }
 
-// Mirrors the backend rule in setting.ParseNowPaymentsPayCurrencies.
+// Mirrors the backend rules in setting.ParseNowPaymentsPayCurrencies.
 const CURRENCY_CODE_PATTERN = /^[a-z0-9]{2,32}$/
+const MAX_PAY_CURRENCIES = 50
 
 const EMPTY_CURRENCY: NowPaymentsPayCurrency = { name: '', code: '', icon: '' }
 
@@ -92,6 +96,21 @@ export function NowPaymentsPayCurrenciesEditor(
       toast.error(
         t('Duplicate pay currency code: {{code}}', {
           code: currency.code,
+        })
+      )
+      return
+    }
+    // The backend accepts only icons the wallet can show as an image.
+    if (currency.icon && !getPaymentIconImageSrc(currency.icon)) {
+      toast.error(
+        t('Invalid pay currency icon: {{name}}', { name: currency.name })
+      )
+      return
+    }
+    if (editingIndex === -1 && props.currencies.length >= MAX_PAY_CURRENCIES) {
+      toast.error(
+        t('You can add up to {{max}} pay currencies', {
+          max: MAX_PAY_CURRENCIES,
         })
       )
       return

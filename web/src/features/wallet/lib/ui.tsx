@@ -66,6 +66,21 @@ const UPLOADED_ICON_DATA_URL =
   /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/
 
 /**
+ * Returns the configured icon when it renders as an image: a safe https URL
+ * or an uploaded image with data. Anything else returns null.
+ */
+export function getPaymentIconImageSrc(
+  icon: string | undefined
+): string | null {
+  const iconValue = icon?.trim()
+  if (!iconValue) return null
+  return (
+    normalizeHttpIconUrl(iconValue) ??
+    (UPLOADED_ICON_DATA_URL.test(iconValue) ? iconValue : null)
+  )
+}
+
+/**
  * Get payment method icon component
  *
  * When icon is provided, render a safe https or uploaded image, or resolve it
@@ -81,9 +96,7 @@ export function getPaymentIcon(
   payCurrency?: string
 ): ReactNode {
   const iconValue = icon?.trim()
-  const safeIconUrl =
-    normalizeHttpIconUrl(iconValue) ??
-    (iconValue && UPLOADED_ICON_DATA_URL.test(iconValue) ? iconValue : null)
+  const safeIconUrl = getPaymentIconImageSrc(iconValue)
   if (safeIconUrl) {
     return (
       <img

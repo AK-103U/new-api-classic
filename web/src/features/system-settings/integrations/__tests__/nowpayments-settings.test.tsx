@@ -17,7 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -61,17 +67,18 @@ const defaults: PaymentValues = {
   NowPaymentsPriceCurrency: 'usd',
   NowPaymentsUnitPrice: 1,
   NowPaymentsMinTopUp: 1,
+  NowPaymentsOrderExpireMinutes: 30,
   NowPaymentsReturnUrl: '',
   NowPaymentsPayCurrencies: '[]',
 }
 
-function PaymentFixture() {
+function PaymentFixture(props: { values?: Partial<PaymentValues> }) {
   const [actions, setActions] = useState<HTMLDivElement | null>(null)
   return (
     <SettingsPageProvider actionsContainer={actions}>
       <div ref={setActions} />
       <PaymentSettingsSection
-        defaultValues={defaults}
+        defaultValues={{ ...defaults, ...props.values }}
         waffoDefaultValues={{
           WaffoEnabled: false,
           WaffoApiKey: '',
@@ -105,13 +112,13 @@ function PaymentFixture() {
   )
 }
 
-async function openNowPaymentsTab() {
+async function openNowPaymentsTab(values?: Partial<PaymentValues>) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   render(
     <QueryClientProvider client={client}>
-      <PaymentFixture />
+      <PaymentFixture values={values} />
     </QueryClientProvider>
   )
   const user = userEvent.setup()
@@ -185,6 +192,43 @@ describe('NOWPayments settings', () => {
     expect(request).toHaveBeenCalledTimes(1)
   })
 
+  it('saves the unpaid order expiry in minutes', async () => {
+    const request = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    const user = await openNowPaymentsTab()
+
+    const expiry = screen.getByRole('spinbutton', {
+      name: 'Unpaid order expiry (minutes)',
+    })
+    fireEvent.change(expiry, { target: { value: '45' } })
+    await user.click(screen.getByRole('button', { name: 'Save all settings' }))
+
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('/api/option/', {
+        key: 'NowPaymentsOrderExpireMinutes',
+        value: 45,
+      })
+    )
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not save an unpaid order expiry longer than the 7-day invoice window', async () => {
+    const request = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    const user = await openNowPaymentsTab()
+
+    const expiry = screen.getByRole('spinbutton', {
+      name: 'Unpaid order expiry (minutes)',
+    })
+    fireEvent.change(expiry, { target: { value: '10081' } })
+    await user.click(screen.getByRole('button', { name: 'Save all settings' }))
+
+    await waitFor(() => expect(expiry).toHaveAttribute('aria-invalid', 'true'))
+    expect(request).not.toHaveBeenCalled()
+  })
+
   it('saves an added pay currency with its ticker trimmed and lowercased', async () => {
     const request = vi
       .spyOn(api, 'put')
@@ -227,5 +271,43 @@ describe('NOWPayments settings', () => {
 
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(screen.getByText('No pay currencies configured')).toBeInTheDocument()
+  })
+
+  it('keeps the dialog open when the uploaded icon file has no image data', async () => {
+    const user = await openNowPaymentsTab()
+
+    await user.click(screen.getByRole('button', { name: 'Add pay currency' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText(/Display name/), 'USDT')
+    await user.type(within(dialog).getByLabelText(/Currency code/), 'usdtbsc')
+    await user.upload(
+      within(dialog).getByLabelText('Upload'),
+      new File([], 'empty.png', { type: 'image/png' })
+    )
+    await within(dialog).findByRole('img', { name: 'USDT' })
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByText('No pay currencies configured')).toBeInTheDocument()
+  })
+
+  it('keeps the dialog open when 50 pay currencies, the backend limit, are already configured', async () => {
+    const currencies = Array.from({ length: 50 }, (_, index) => ({
+      name: `Coin ${index}`,
+      code: `coin${index}`,
+      icon: '',
+    }))
+    const user = await openNowPaymentsTab({
+      NowPaymentsPayCurrencies: JSON.stringify(currencies),
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Add pay currency' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText(/Display name/), 'USDT')
+    await user.type(within(dialog).getByLabelText(/Currency code/), 'usdtbsc')
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByText('usdtbsc')).not.toBeInTheDocument()
   })
 })

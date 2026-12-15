@@ -24,8 +24,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 import tronNetworkLogo from '@/assets/crypto-icons/networks/tron.svg'
 import usdtLogo from '@/assets/crypto-icons/tokens/usdt.svg'
 import { api } from '@/lib/api'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { Wallet } from '..'
+import { BillingHistoryDialog } from '../components/dialogs/billing-history-dialog'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -140,4 +143,67 @@ it('orders a NOWPayments invoice locked to the coin picked in the wallet', async
       expect.anything()
     )
   )
+})
+
+it('lets an administrator complete a NOWPayments order the wallet expired, but not an expired order from another gateway', async () => {
+  const originalAuth = useAuthStore.getState().auth
+  useAuthStore.setState({
+    auth: {
+      ...originalAuth,
+      user: { id: 1, username: 'root', role: ROLE.SUPER_ADMIN },
+    },
+  })
+  try {
+    const order = (
+      trade_no: string,
+      status: string,
+      payment_method: string
+    ) => ({
+      id: trade_no,
+      user_id: 2,
+      trade_no,
+      status,
+      payment_method,
+      amount: 10,
+      money: 10,
+      create_time: 1,
+    })
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          total: 3,
+          items: [
+            order('NOWPAY-EXPIRED', 'expired', 'nowpayments'),
+            order('STRIPE-EXPIRED', 'expired', 'stripe'),
+            order('NOWPAY-PAID', 'success', 'nowpayments'),
+          ],
+        },
+      },
+    })
+    const post = vi
+      .spyOn(api, 'post')
+      .mockResolvedValue({ data: { success: true } })
+    render(<BillingHistoryDialog open onOpenChange={vi.fn()} />)
+    await screen.findByText('STRIPE-EXPIRED')
+
+    const completeButtons = screen.getAllByRole('button', {
+      name: 'Complete Order',
+    })
+    expect(completeButtons).toHaveLength(1)
+    const user = userEvent.setup()
+    await user.click(completeButtons[0])
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Confirm',
+      })
+    )
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/api/user/topup/complete', {
+        trade_no: 'NOWPAY-EXPIRED',
+      })
+    )
+  } finally {
+    useAuthStore.setState({ auth: originalAuth })
+  }
 })

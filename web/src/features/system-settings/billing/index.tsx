@@ -115,6 +115,7 @@ const defaultBillingSettings: BillingSettings = {
   NowPaymentsPriceCurrency: 'usd',
   NowPaymentsUnitPrice: 1,
   NowPaymentsMinTopUp: 1,
+  NowPaymentsOrderExpireMinutes: 30,
   NowPaymentsReturnUrl: '',
   NowPaymentsPayCurrencies: '[]',
   'checkin_setting.enabled': false,

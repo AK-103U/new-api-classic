@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/setting"
 
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -23,6 +25,9 @@ type TopUp struct {
 	CreateTime      int64   `json:"create_time"`
 	CompleteTime    int64   `json:"complete_time"`
 	Status          string  `json:"status"`
+	// Currency is the currency of Money for a gateway whose price currency the
+	// administrator configures (NOWPayments); other gateways leave it empty.
+	Currency string `json:"currency" gorm:"type:varchar(16);default:''"`
 }
 
 const (
@@ -49,6 +54,7 @@ var (
 	ErrTopUpNotFound         = errors.New("topup not found")
 	ErrTopUpStatusInvalid    = errors.New("topup status invalid")
 	ErrTopUpAmountMismatch   = errors.New("topup paid amount mismatch")
+	ErrTooManyUnpaidTopUps   = errors.New("too many unpaid topup orders")
 	// The quota errors reach the web console, so they carry message keys.
 	ErrInvalidTopUpQuota        error = common.NewMessage("Invalid top-up quota")
 	ErrTopUpQuotaLimitExceeded  error = common.NewMessage("Top-up quota limit exceeded")
@@ -144,6 +150,43 @@ func GetTopUpByTradeNo(tradeNo string) *TopUp {
 		return nil
 	}
 	return topUp
+}
+
+// InsertTopUpWithinUnpaidLimit marks the user's pending orders from
+// topUp.PaymentProvider created before expireBefore as expired, then inserts
+// topUp unless maxUnpaid orders from that provider are still pending, in which
+// case it returns ErrTooManyUnpaidTopUps. It returns the pending count found
+// before the insert. The user row lock serializes one user's orders across
+// server instances, so concurrent requests cannot all pass the count.
+func InsertTopUpWithinUnpaidLimit(topUp *TopUp, expireBefore int64, maxUnpaid int64) (int64, error) {
+	// Expiring runs before the user row is locked: settlement locks an order
+	// row and then the user row, so updating order rows while holding the
+	// user row could deadlock with it.
+	err := DB.Model(&TopUp{}).
+		Where("user_id = ? AND payment_provider = ? AND status = ? AND create_time < ?",
+			topUp.UserId, topUp.PaymentProvider, common.TopUpStatusPending, expireBefore).
+		Update("status", common.TopUpStatusExpired).Error
+	if err != nil {
+		return 0, err
+	}
+	var unpaid int64
+	err = DB.Transaction(func(tx *gorm.DB) error {
+		if err := lockForUpdate(tx).Select("id").Where("id = ?", topUp.UserId).First(&User{}).Error; err != nil {
+			return err
+		}
+		err := tx.Model(&TopUp{}).
+			Where("user_id = ? AND payment_provider = ? AND status = ?",
+				topUp.UserId, topUp.PaymentProvider, common.TopUpStatusPending).
+			Count(&unpaid).Error
+		if err != nil {
+			return err
+		}
+		if unpaid >= maxUnpaid {
+			return ErrTooManyUnpaidTopUps
+		}
+		return tx.Create(topUp).Error
+	})
+	return unpaid, err
 }
 
 func UpdatePendingTopUpStatus(tradeNo string, expectedPaymentProvider string, targetStatus string) error {
@@ -464,6 +507,7 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 	var quotaToAdd int
 	var payMoney float64
 	var paymentMethod string
+	var alreadyDone bool
 
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		topUp := &TopUp{}
@@ -474,10 +518,15 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 
 		// 幂等处理：已成功直接返回
 		if topUp.Status == common.TopUpStatusSuccess {
+			alreadyDone = true
 			return nil
 		}
 
-		if topUp.Status != common.TopUpStatusPending {
+		// A NOWPayments order the wallet expired can still be paid on its
+		// invoice, so an administrator may complete it like a pending one.
+		completable := topUp.Status == common.TopUpStatusPending ||
+			(topUp.Status == common.TopUpStatusExpired && topUp.PaymentProvider == PaymentProviderNowPayments)
+		if !completable {
 			return common.NewMessage("Order is not pending payment and cannot be completed")
 		}
 
@@ -518,6 +567,10 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 
 	if err != nil {
 		return err
+	}
+	// 已成功的订单没有新增额度，不刷新缓存也不写充值日志
+	if alreadyDone {
+		return nil
 	}
 
 	// 事务外记录日志，避免阻塞
@@ -659,10 +712,11 @@ func RechargeWaffo(tradeNo string, callerIp string) (err error) {
 
 // RechargeNowPayments completes a NOWPayments top-up in one transaction: row
 // lock, provider and status checks, price check, success update and quota
-// credit. priceAmount is the fiat price NOWPayments reports for the paid
-// invoice; it must equal the order's Money so a payment for a different price
-// cannot complete the order. alreadyDone=true means an earlier IPN completed it.
-func RechargeNowPayments(tradeNo string, priceAmount string, callerIp string) (alreadyDone bool, err error) {
+// credit. priceAmount and priceCurrency are the fiat price NOWPayments reports
+// for the paid invoice; they must equal the order's Money and Currency so a
+// payment for a different price cannot complete the order. alreadyDone=true
+// means an earlier IPN completed it.
+func RechargeNowPayments(tradeNo string, priceAmount string, priceCurrency string, callerIp string) (alreadyDone bool, err error) {
 	if tradeNo == "" {
 		return false, errors.New("payment order number not provided")
 	}
@@ -692,10 +746,20 @@ func RechargeNowPayments(tradeNo string, priceAmount string, callerIp string) (a
 			alreadyDone = true
 			return nil
 		}
-		if topUp.Status != common.TopUpStatusPending {
+		// The wallet expires unpaid orders locally, but NOWPayments keeps the
+		// invoice payable for up to 7 days; a verified late payment still settles.
+		if topUp.Status != common.TopUpStatusPending && topUp.Status != common.TopUpStatusExpired {
 			return ErrTopUpStatusInvalid
 		}
-		if !paidPrice.Round(2).Equal(decimal.NewFromFloat(topUp.Money).Round(2)) {
+		// The order keeps the currency it was invoiced in, so changing the
+		// configured currency does not strand invoices issued before. Orders
+		// created before Currency was stored were priced in the configured one.
+		orderCurrency := topUp.Currency
+		if orderCurrency == "" {
+			orderCurrency = setting.NowPaymentsPriceCurrency
+		}
+		if !strings.EqualFold(strings.TrimSpace(priceCurrency), strings.TrimSpace(orderCurrency)) ||
+			!paidPrice.Round(2).Equal(decimal.NewFromFloat(topUp.Money).Round(2)) {
 			return ErrTopUpAmountMismatch
 		}
 		var quotaErr error

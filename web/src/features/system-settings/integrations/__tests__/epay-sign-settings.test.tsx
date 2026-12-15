@@ -60,6 +60,7 @@ const defaults: PaymentValues = {
   NowPaymentsPriceCurrency: 'usd',
   NowPaymentsUnitPrice: 1,
   NowPaymentsMinTopUp: 1,
+  NowPaymentsOrderExpireMinutes: 30,
   NowPaymentsReturnUrl: '',
   NowPaymentsPayCurrencies: '[]',
 }

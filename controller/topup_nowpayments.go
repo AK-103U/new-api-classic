@@ -14,10 +14,16 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
 	"github.com/thanhpk/randstr"
 )
+
+// maxNowPaymentsUnpaidOrders caps a user's unpaid NOWPayments orders. Every
+// order creates an invoice through the merchant API key, so the cap keeps one
+// account from flooding it.
+const maxNowPaymentsUnpaidOrders = 3
 
 // NowPaymentsPayRequest is the body of the NOWPayments amount and pay
 // endpoints. PayCurrency is a code from setting.NowPaymentsPayCurrencies; only
@@ -38,11 +44,19 @@ func nowPaymentsQuote(c *gin.Context) (NowPaymentsPayRequest, decimal.Decimal, b
 		paymentError(c, common.NewMessage("Invalid parameters"))
 		return req, decimal.Zero, false
 	}
-	if req.Amount < int64(setting.NowPaymentsMinTopUp) {
-		paymentError(c, common.NewMessage("Top-up amount cannot be less than {{min}}", map[string]any{"min": setting.NowPaymentsMinTopUp}))
+	minTopUp := topUpMinAmount(setting.NowPaymentsMinTopUp)
+	if req.Amount < minTopUp {
+		paymentError(c, common.NewMessage("Top-up amount cannot be less than {{min}}", map[string]any{"min": minTopUp}))
 		return req, decimal.Zero, false
 	}
 	if rejectInvalidTopUpQuota(c, c.GetInt("id"), req.Amount) {
+		return req, decimal.Zero, false
+	}
+	// An order stores whole display units. In tokens mode an amount between
+	// two units would be charged in full but credited only its whole units.
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens &&
+		!decimal.NewFromInt(req.Amount).Mod(decimal.NewFromFloat(common.QuotaPerUnit)).IsZero() {
+		paymentError(c, common.NewMessage("Top-up amount must be a multiple of {{unit}}", map[string]any{"unit": common.QuotaPerUnit}))
 		return req, decimal.Zero, false
 	}
 	group := c.GetString("user_group")
@@ -90,6 +104,14 @@ func RequestNowPaymentsPay(c *gin.Context) {
 			return
 		}
 	}
+	// The per-instance lock keeps one user's parallel clicks from queueing on
+	// the database row lock that enforces the unpaid order limit.
+	userLockKey := fmt.Sprintf("nowpayments-pay-user-%d", id)
+	LockOrder(userLockKey)
+	defer UnlockOrder(userLockKey)
+	expireMinutes := max(setting.NowPaymentsOrderExpireMinutes, 1)
+	expireBefore := time.Now().Add(-time.Duration(expireMinutes) * time.Minute).Unix()
+	priceCurrency := strings.ToLower(strings.TrimSpace(setting.NowPaymentsPriceCurrency))
 	tradeNo := fmt.Sprintf("NOWPAY-%d-%d-%s", id, time.Now().UnixMilli(), randstr.String(6))
 	topUp := &model.TopUp{
 		UserId:          id,
@@ -98,10 +120,20 @@ func RequestNowPaymentsPay(c *gin.Context) {
 		TradeNo:         tradeNo,
 		PaymentMethod:   model.PaymentMethodNowPayments,
 		PaymentProvider: model.PaymentProviderNowPayments,
+		Currency:        priceCurrency,
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
-	if err := topUp.Insert(); err != nil {
+	unpaid, err := model.InsertTopUpWithinUnpaidLimit(topUp, expireBefore, maxNowPaymentsUnpaidOrders)
+	if errors.Is(err, model.ErrTooManyUnpaidTopUps) {
+		logger.LogWarn(c.Request.Context(), common.LogText("NOWPayments rejected order over the unpaid order limit user_id=%d unpaid=%d", id, unpaid))
+		paymentError(c, common.NewMessage("You already have {{max}} unpaid orders. Finish paying one, or try again once one expires ({{minutes}} minutes after it was created).", map[string]any{
+			"max":     maxNowPaymentsUnpaidOrders,
+			"minutes": expireMinutes,
+		}))
+		return
+	}
+	if err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("NOWPayments failed to create top-up order user_id=%d trade_no=%s amount=%d error=%q", id, tradeNo, amount, err.Error()))
 		paymentError(c, common.NewMessage("Failed to create order"))
 		return
@@ -113,7 +145,7 @@ func RequestNowPaymentsPay(c *gin.Context) {
 	}
 	invoice, err := service.CreateNowPaymentsInvoice(c.Request.Context(), &service.NowPaymentsInvoiceParams{
 		PriceAmount:      payMoney.InexactFloat64(),
-		PriceCurrency:    strings.ToLower(strings.TrimSpace(setting.NowPaymentsPriceCurrency)),
+		PriceCurrency:    priceCurrency,
 		PayCurrency:      payCurrency,
 		OrderID:          tradeNo,
 		OrderDescription: fmt.Sprintf("Top-up %d", amount),
@@ -189,15 +221,10 @@ func NowPaymentsWebhook(c *gin.Context) {
 		c.Status(http.StatusOK)
 		return
 	}
-	if !strings.EqualFold(ipn.PriceCurrency, strings.TrimSpace(setting.NowPaymentsPriceCurrency)) {
-		logger.LogError(ctx, common.LogText("NOWPayments price currency mismatch, order left pending trade_no=%s payment_id=%s price_currency=%s configured_currency=%s", ipn.OrderID, ipn.PaymentID, ipn.PriceCurrency, setting.NowPaymentsPriceCurrency))
-		c.Status(http.StatusOK)
-		return
-	}
 
 	LockOrder(ipn.OrderID)
 	defer UnlockOrder(ipn.OrderID)
-	alreadyDone, err := model.RechargeNowPayments(ipn.OrderID, ipn.PriceAmount, c.ClientIP())
+	alreadyDone, err := model.RechargeNowPayments(ipn.OrderID, ipn.PriceAmount, ipn.PriceCurrency, c.ClientIP())
 	switch {
 	case err == nil && alreadyDone:
 		logger.LogInfo(ctx, common.LogText("NOWPayments duplicate callback ignored trade_no=%s payment_id=%s", ipn.OrderID, ipn.PaymentID))

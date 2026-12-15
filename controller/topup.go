@@ -108,7 +108,7 @@ func GetTopUpInfo(c *gin.Context) {
 			"name":      "NOWPayments",
 			"type":      model.PaymentMethodNowPayments,
 			"color":     "#64ACFF",
-			"min_topup": strconv.Itoa(setting.NowPaymentsMinTopUp),
+			"min_topup": strconv.FormatInt(topUpMinAmount(setting.NowPaymentsMinTopUp), 10),
 		})
 	}
 
@@ -134,7 +134,7 @@ func GetTopUpInfo(c *gin.Context) {
 		"stripe_min_topup":        setting.StripeMinTopUp,
 		"waffo_min_topup":         setting.WaffoMinTopUp,
 		"waffo_pancake_min_topup": setting.WaffoPancakeMinTopUp,
-		"nowpayments_min_topup":   setting.NowPaymentsMinTopUp,
+		"nowpayments_min_topup":   topUpMinAmount(setting.NowPaymentsMinTopUp),
 		"amount_options":          operation_setting.GetPaymentSetting().AmountOptions,
 		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
 		"topup_link":              common.TopUpLink,
@@ -261,17 +261,22 @@ func normalizeTopUpAmount(amount int64) int64 {
 }
 
 func getMinTopup() int64 {
-	minTopup := operation_setting.MinTopUp
+	return topUpMinAmount(operation_setting.MinTopUp)
+}
+
+// topUpMinAmount converts a configured minimum top-up, set in display units,
+// to the unit a top-up request amount uses: tokens in tokens display mode.
+func topUpMinAmount(minTopUp int) int64 {
 	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
-		dMinTopup := decimal.NewFromInt(int64(minTopup))
+		dMinTopup := decimal.NewFromInt(int64(minTopUp))
 		dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 		quota, err := common.WalletQuotaFromDecimalStrict(dMinTopup.Mul(dQuotaPerUnit))
 		if err != nil {
 			return common.MaxWalletQuota
 		}
-		minTopup = quota
+		minTopUp = quota
 	}
-	return int64(minTopup)
+	return int64(minTopUp)
 }
 
 func getTopUpQuota(amount int64) (int, error) {

@@ -184,6 +184,9 @@ const paymentSchema = z.object({
   NowPaymentsPriceCurrency: z.string(),
   NowPaymentsUnitPrice: z.coerce.number().positive(),
   NowPaymentsMinTopUp: z.coerce.number().int().min(1),
+  // Mirrors setting.ValidateNowPaymentsOrderExpireMinutes: up to the 7 days
+  // NOWPayments keeps an invoice payable.
+  NowPaymentsOrderExpireMinutes: z.coerce.number().int().min(1).max(10080),
   NowPaymentsReturnUrl: z.string(),
   WaffoEnabled: z.boolean(),
   WaffoApiKey: z.string(),
@@ -496,6 +499,7 @@ export function PaymentSettingsSection({
         values.NowPaymentsPriceCurrency.trim().toLowerCase() || 'usd',
       NowPaymentsUnitPrice: values.NowPaymentsUnitPrice,
       NowPaymentsMinTopUp: values.NowPaymentsMinTopUp,
+      NowPaymentsOrderExpireMinutes: values.NowPaymentsOrderExpireMinutes,
       NowPaymentsReturnUrl: values.NowPaymentsReturnUrl.trim(),
       NowPaymentsPayCurrencies: JSON.stringify(nowPaymentsPayCurrencies),
       WaffoEnabled: values.WaffoEnabled,
@@ -555,6 +559,8 @@ export function PaymentSettingsSection({
         'usd',
       NowPaymentsUnitPrice: initialRef.current.NowPaymentsUnitPrice,
       NowPaymentsMinTopUp: initialRef.current.NowPaymentsMinTopUp,
+      NowPaymentsOrderExpireMinutes:
+        initialRef.current.NowPaymentsOrderExpireMinutes,
       NowPaymentsReturnUrl: initialRef.current.NowPaymentsReturnUrl.trim(),
       NowPaymentsPayCurrencies: JSON.stringify(
         parseNowPaymentsPayCurrencies(defaultValues.NowPaymentsPayCurrencies)
@@ -785,6 +791,16 @@ export function PaymentSettingsSection({
       updates.push({
         key: 'NowPaymentsMinTopUp',
         value: sanitized.NowPaymentsMinTopUp,
+      })
+    }
+
+    if (
+      sanitized.NowPaymentsOrderExpireMinutes !==
+      initial.NowPaymentsOrderExpireMinutes
+    ) {
+      updates.push({
+        key: 'NowPaymentsOrderExpireMinutes',
+        value: sanitized.NowPaymentsOrderExpireMinutes,
       })
     }
 
@@ -2096,6 +2112,33 @@ export function PaymentSettingsSection({
                     )}
                   />
                 </div>
+
+                <FormField
+                  control={form.control}
+                  name='NowPaymentsOrderExpireMinutes'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {t('Unpaid order expiry (minutes)')}
+                      </FormLabel>
+                      <FormControl>
+                        <Input
+                          type='number'
+                          step='1'
+                          min={1}
+                          max={10080}
+                          {...safeNumberFieldProps(field)}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {t(
+                          'Each user can have at most 3 unpaid NOWPayments orders. An unpaid order expires after this many minutes and frees its slot; if it is paid later, the payment is still credited.'
+                        )}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
 
                 <FormField
                   control={form.control}

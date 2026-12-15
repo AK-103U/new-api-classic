@@ -136,6 +136,7 @@ func InitOptionMap() {
 	common.OptionMap["NowPaymentsReturnUrl"] = setting.NowPaymentsReturnUrl
 	common.OptionMap["NowPaymentsUnitPrice"] = strconv.FormatFloat(setting.NowPaymentsUnitPrice, 'f', -1, 64)
 	common.OptionMap["NowPaymentsMinTopUp"] = strconv.Itoa(setting.NowPaymentsMinTopUp)
+	common.OptionMap["NowPaymentsOrderExpireMinutes"] = strconv.Itoa(setting.NowPaymentsOrderExpireMinutes)
 	common.OptionMap["NowPaymentsPayCurrencies"] = "[]"
 	common.OptionMap["TopupGroupRatio"] = common.TopupGroupRatio2JSONString()
 	common.OptionMap["Chats"] = setting.Chats2JsonString()
@@ -300,6 +301,9 @@ func validateOptionValue(key string, value string) error {
 	if key == "NowPaymentsPayCurrencies" {
 		_, err := setting.ParseNowPaymentsPayCurrencies(value)
 		return err
+	}
+	if key == "NowPaymentsOrderExpireMinutes" {
+		return setting.ValidateNowPaymentsOrderExpireMinutes(value)
 	}
 	return nil
 }
@@ -645,6 +649,8 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.NowPaymentsUnitPrice, _ = strconv.ParseFloat(value, 64)
 	case "NowPaymentsMinTopUp":
 		setting.NowPaymentsMinTopUp, _ = strconv.Atoi(value)
+	case "NowPaymentsOrderExpireMinutes":
+		setting.NowPaymentsOrderExpireMinutes, _ = strconv.Atoi(value)
 	case "NowPaymentsPayCurrencies":
 		setting.NowPaymentsPayCurrencies, err = setting.ParseNowPaymentsPayCurrencies(value)
 	case "TopupGroupRatio":

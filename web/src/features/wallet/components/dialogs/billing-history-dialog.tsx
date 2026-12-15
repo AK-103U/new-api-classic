@@ -50,6 +50,7 @@ import { formatNumber } from '@/lib/format'
 
 import { useBillingHistory } from '../../hooks/use-billing-history'
 import {
+  canCompleteTopupManually,
   getStatusConfig,
   getPaymentMethodName,
   formatTimestamp,
@@ -266,7 +267,7 @@ export function BillingHistoryDialog({
                       </div>
 
                       {/* Admin Actions */}
-                      {isAdmin && record.status === 'pending' && (
+                      {isAdmin && canCompleteTopupManually(record) && (
                         <div className='mt-4 flex justify-end'>
                           <Button
                             size='sm'

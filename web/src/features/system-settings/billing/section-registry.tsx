@@ -166,6 +166,8 @@ const BILLING_SECTIONS = [
           NowPaymentsPriceCurrency: settings.NowPaymentsPriceCurrency ?? 'usd',
           NowPaymentsUnitPrice: settings.NowPaymentsUnitPrice ?? 1,
           NowPaymentsMinTopUp: settings.NowPaymentsMinTopUp ?? 1,
+          NowPaymentsOrderExpireMinutes:
+            settings.NowPaymentsOrderExpireMinutes ?? 30,
           NowPaymentsReturnUrl: settings.NowPaymentsReturnUrl ?? '',
           NowPaymentsPayCurrencies: settings.NowPaymentsPayCurrencies ?? '[]',
         }}

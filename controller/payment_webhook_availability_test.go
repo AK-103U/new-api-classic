@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
@@ -8,16 +9,19 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Calcium-Ion/go-epay/epay"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -162,7 +166,7 @@ func TestWaffoPancakeWebhookEnabledRequiresTopUpAndWebhookConfig(t *testing.T) {
 	require.False(t, isWaffoPancakeWebhookEnabled())
 }
 
-func TestNowPaymentsWebhookEnabledRequiresApiKeyAndIpnSecret(t *testing.T) {
+func TestNowPaymentsWebhookNeedsOnlyTheIpnSecret(t *testing.T) {
 	confirmPaymentComplianceForTest(t)
 	originalAPIKey := setting.NowPaymentsApiKey
 	originalIpnSecret := setting.NowPaymentsIpnSecret
@@ -188,8 +192,12 @@ func TestNowPaymentsWebhookEnabledRequiresApiKeyAndIpnSecret(t *testing.T) {
 	assert.False(t, isNowPaymentsTopUpEnabled())
 	require.True(t, isNowPaymentsWebhookEnabled())
 
+	// Clearing the API key, for example while rotating it, stops new orders
+	// but keeps settling invoices that were already issued.
+	setting.NowPaymentsUnitPrice = 1
 	setting.NowPaymentsApiKey = " "
-	require.False(t, isNowPaymentsWebhookEnabled())
+	assert.False(t, isNowPaymentsTopUpEnabled())
+	assert.True(t, isNowPaymentsWebhookEnabled())
 }
 
 // TestNowPaymentsWebhookSettlesOnlyFinishedFirstPayments leaves model.DB nil,
@@ -253,12 +261,6 @@ func TestNowPaymentsWebhookSettlesOnlyFinishedFirstPayments(t *testing.T) {
 			body:      `{"order_id":"NOWPAY-1","parent_payment_id":5077125051,"payment_status":"finished","price_amount":10,"price_currency":"usd"}`,
 			status:    http.StatusOK,
 		},
-		{
-			name:      "finished payment priced in another currency",
-			ipnSecret: "ipn-secret",
-			body:      `{"order_id":"NOWPAY-1","parent_payment_id":null,"payment_status":"finished","price_amount":10,"price_currency":"eur"}`,
-			status:    http.StatusOK,
-		},
 	}
 	router := gin.New()
 	router.POST("/api/nowpayments/webhook", NowPaymentsWebhook)
@@ -299,7 +301,7 @@ func TestNowPaymentsWebhookRetriesQueryFailureButNotMissingOrder(t *testing.T) {
 	})
 	model.DB, model.LOG_DB, common.QuotaPerUnit = db, db, 500000
 	common.RedisEnabled = false
-	setting.NowPaymentsApiKey, setting.NowPaymentsIpnSecret = "api-key", "test-secret"
+	setting.NowPaymentsApiKey, setting.NowPaymentsIpnSecret = "", "test-secret"
 	setting.NowPaymentsEnabled, setting.NowPaymentsPriceCurrency = false, "usd"
 	body := `{"order_id":"NOWPAY-RETRY","payment_status":"finished","price_amount":10,"price_currency":"usd"}`
 	mac := hmac.New(sha512.New, []byte(setting.NowPaymentsIpnSecret))
@@ -317,7 +319,8 @@ func TestNowPaymentsWebhookRetriesQueryFailureButNotMissingOrder(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&model.TopUp{}, &model.User{}, &model.Log{}))
 	assert.Equal(t, http.StatusOK, callback())
 
-	// A delayed invoice can still settle once while new orders are paused.
+	// A delayed invoice can still settle once while new orders are paused and
+	// the API key is cleared.
 	require.NoError(t, db.Create(&model.User{Id: 42, Username: "retry-test"}).Error)
 	order := model.TopUp{UserId: 42, TradeNo: "NOWPAY-RETRY", Amount: 10, Money: 10,
 		PaymentProvider: model.PaymentProviderNowPayments, PaymentMethod: model.PaymentMethodNowPayments,
@@ -406,6 +409,8 @@ func TestNowPaymentsPayCurrencyListIsNormalizedAndValidated(t *testing.T) {
 		{"script icon", `[{"name":"BTC","code":"btc","icon":"javascript:alert(1)"}]`, "Invalid pay currency icon: {{name}}"},
 		{"html data icon", `[{"name":"BTC","code":"btc","icon":"data:text/html;base64,PHNjcmlwdD4="}]`, "Invalid pay currency icon: {{name}}"},
 		{"relative icon", `[{"name":"BTC","code":"btc","icon":"/btc.png"}]`, "Invalid pay currency icon: {{name}}"},
+		{"icon url with userinfo", `[{"name":"BTC","code":"btc","icon":"https://user:pass@example.com/btc.png"}]`, "Invalid pay currency icon: {{name}}"},
+		{"upload without image data", `[{"name":"BTC","code":"btc","icon":"data:image/png;base64,"}]`, "Invalid pay currency icon: {{name}}"},
 	}
 	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {
@@ -465,6 +470,146 @@ func TestNowPaymentsPayRejectsCoinOutsideConfiguredList(t *testing.T) {
 	var orders int64
 	require.NoError(t, db.Model(&model.TopUp{}).Count(&orders).Error)
 	assert.Zero(t, orders)
+}
+
+func TestNowPaymentsPayLimitsUnpaidOrdersPerUser(t *testing.T) {
+	confirmPaymentComplianceForTest(t)
+	oldDB, key, secret := model.DB, setting.NowPaymentsApiKey, setting.NowPaymentsIpnSecret
+	oldPrice, oldMin, oldExpire := setting.NowPaymentsUnitPrice, setting.NowPaymentsMinTopUp, setting.NowPaymentsOrderExpireMinutes
+	oldCurrencies := setting.NowPaymentsPayCurrencies
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		model.DB, setting.NowPaymentsApiKey, setting.NowPaymentsIpnSecret = oldDB, key, secret
+		setting.NowPaymentsUnitPrice, setting.NowPaymentsMinTopUp = oldPrice, oldMin
+		setting.NowPaymentsOrderExpireMinutes, setting.NowPaymentsPayCurrencies = oldExpire, oldCurrencies
+		assert.NoError(t, sqlDB.Close())
+	})
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.TopUp{}))
+	require.NoError(t, db.Create(&model.User{Id: 42, Username: "now-limit", Group: "default"}).Error)
+	model.DB, setting.NowPaymentsApiKey, setting.NowPaymentsIpnSecret = db, "api-key", "test-secret"
+	setting.NowPaymentsUnitPrice, setting.NowPaymentsMinTopUp = 1, 1
+	setting.NowPaymentsOrderExpireMinutes, setting.NowPaymentsPayCurrencies = 30, nil
+	service.InitHttpClient()
+
+	now := time.Now().Unix()
+	for i, minutesAgo := range []int64{1, 10, 29} {
+		order := model.TopUp{UserId: 42, TradeNo: fmt.Sprintf("NOWPAY-UNPAID-%d", i), Amount: 10, Money: 10,
+			PaymentProvider: model.PaymentProviderNowPayments, PaymentMethod: model.PaymentMethodNowPayments,
+			Status: common.TopUpStatusPending, CreateTime: now - minutesAgo*60}
+		require.NoError(t, order.Insert())
+	}
+	// The request context is already canceled, so a request that gets past the
+	// limit fails at the invoice call instead of reaching NOWPayments.
+	pay := func() map[string]any {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Set("id", 42)
+		c.Set("user_group", "default")
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/user/nowpayments/pay", strings.NewReader(`{"amount":10}`)).WithContext(ctx)
+		RequestNowPaymentsPay(c)
+		var body map[string]any
+		require.NoError(t, common.Unmarshal(w.Body.Bytes(), &body))
+		return body
+	}
+	countOrders := func() int64 {
+		var count int64
+		require.NoError(t, db.Model(&model.TopUp{}).Count(&count).Error)
+		return count
+	}
+
+	body := pay()
+	assert.Equal(t, "You already have {{max}} unpaid orders. Finish paying one, or try again once one expires ({{minutes}} minutes after it was created).", body["message_key"])
+	assert.Equal(t, map[string]any{"max": float64(3), "minutes": float64(30)}, body["message_params"])
+	assert.EqualValues(t, 3, countOrders())
+
+	// Once the oldest order passes the expiry, its slot is free again.
+	require.NoError(t, db.Model(&model.TopUp{}).Where("trade_no = ?", "NOWPAY-UNPAID-2").Update("create_time", now-31*60).Error)
+	body = pay()
+	assert.Equal(t, "Failed to start payment", body["message_key"])
+	assert.EqualValues(t, 4, countOrders())
+	assert.Equal(t, common.TopUpStatusExpired, model.GetTopUpByTradeNo("NOWPAY-UNPAID-2").Status)
+	// The order keeps the currency it was invoiced in.
+	var created model.TopUp
+	require.NoError(t, db.Where("trade_no NOT LIKE ?", "NOWPAY-UNPAID-%").First(&created).Error)
+	assert.Equal(t, "usd", created.Currency)
+}
+
+// In tokens display mode an order stores whole units, so the wallet minimum is
+// advertised in tokens and an amount between two units is refused instead of
+// being charged in full and credited only its whole units.
+func TestNowPaymentsTokensModeQuotesWholeUnitsOnly(t *testing.T) {
+	confirmPaymentComplianceForTest(t)
+	oldDB, key, secret := model.DB, setting.NowPaymentsApiKey, setting.NowPaymentsIpnSecret
+	oldPrice, oldMin, oldQuotaPerUnit := setting.NowPaymentsUnitPrice, setting.NowPaymentsMinTopUp, common.QuotaPerUnit
+	oldDisplayType, oldAddress := operation_setting.GetGeneralSetting().QuotaDisplayType, operation_setting.PayAddress
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		model.DB, setting.NowPaymentsApiKey, setting.NowPaymentsIpnSecret = oldDB, key, secret
+		setting.NowPaymentsUnitPrice, setting.NowPaymentsMinTopUp, common.QuotaPerUnit = oldPrice, oldMin, oldQuotaPerUnit
+		operation_setting.GetGeneralSetting().QuotaDisplayType, operation_setting.PayAddress = oldDisplayType, oldAddress
+		assert.NoError(t, sqlDB.Close())
+	})
+	require.NoError(t, db.AutoMigrate(&model.User{}))
+	require.NoError(t, db.Create(&model.User{Id: 42, Username: "now-tokens", Group: "default"}).Error)
+	model.DB, setting.NowPaymentsApiKey, setting.NowPaymentsIpnSecret = db, "api-key", "test-secret"
+	setting.NowPaymentsUnitPrice, setting.NowPaymentsMinTopUp, common.QuotaPerUnit = 1, 1, 500000
+	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeTokens
+	operation_setting.PayAddress = ""
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Set("id", 42)
+	c.Set("user_group", "default")
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/user/topup/info", nil)
+	GetTopUpInfo(c)
+	var info struct {
+		Data struct {
+			Methods []map[string]string `json:"pay_methods"`
+			Min     int64               `json:"nowpayments_min_topup"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(w.Body.Bytes(), &info))
+	assert.EqualValues(t, 500000, info.Data.Min)
+	require.Len(t, info.Data.Methods, 1)
+	assert.Equal(t, "500000", info.Data.Methods[0]["min_topup"])
+
+	testCases := []struct {
+		amount int64
+		want   string
+	}{
+		{amount: 1, want: `{"message":"error","data":"Top-up amount cannot be less than 500000","message_key":"Top-up amount cannot be less than {{min}}","message_params":{"min":500000}}`},
+		{amount: 750000, want: `{"message":"error","data":"Top-up amount must be a multiple of 500000","message_key":"Top-up amount must be a multiple of {{unit}}","message_params":{"unit":500000}}`},
+		{amount: 1000000, want: `{"message":"success","data":"2.00"}`},
+	}
+	for _, tc := range testCases {
+		w = httptest.NewRecorder()
+		c, _ = gin.CreateTestContext(w)
+		c.Set("id", 42)
+		c.Set("user_group", "default")
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/user/nowpayments/amount", strings.NewReader(fmt.Sprintf(`{"amount":%d}`, tc.amount)))
+		RequestNowPaymentsAmount(c)
+		assert.JSONEq(t, tc.want, w.Body.String(), tc.amount)
+	}
+}
+
+func TestNowPaymentsOrderExpireMinutesStaysWithinTheInvoiceWindow(t *testing.T) {
+	for _, value := range []string{"1", "30", "10080"} {
+		assert.NoError(t, setting.ValidateNowPaymentsOrderExpireMinutes(value), value)
+	}
+	for _, value := range []string{"0", "-5", "10081", "1.5", "", "abc"} {
+		err := setting.ValidateNowPaymentsOrderExpireMinutes(value)
+		var message *common.Message
+		require.ErrorAs(t, err, &message, value)
+		assert.Equal(t, "Order expiry must be between {{min}} and {{max}} minutes", message.Key, value)
+	}
 }
 
 func TestEpayWebhookEnabledRequiresTopUpAndWebhookConfig(t *testing.T) {
