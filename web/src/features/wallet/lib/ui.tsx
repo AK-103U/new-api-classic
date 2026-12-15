@@ -17,13 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
-import { CreditCard, Landmark } from 'lucide-react'
+import { Bitcoin, CreditCard, Landmark } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { IconAlipay, IconWeChat, IconStripe } from '@/assets/brand-icons'
 import { ReactIconByName } from '@/components/react-icon-by-name'
+import { cn } from '@/lib/utils'
 
 import { PAYMENT_TYPES, PAYMENT_ICON_COLORS } from '../constants'
+import { getNowPaymentsCurrencyIcon } from './crypto-icons'
 
 // ============================================================================
 // UI Helper Functions
@@ -56,20 +58,45 @@ function normalizeHttpIconUrl(raw: string | undefined | null): string | null {
 }
 
 /**
+ * Admin upload fields (Waffo pay methods, NOWPayments coins) store the icon as
+ * a base64 data URL. Only the image types those fields accept are rendered;
+ * any other data: URL is rejected.
+ */
+const UPLOADED_ICON_DATA_URL =
+  /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/
+
+/**
+ * Returns the configured icon when it renders as an image: a safe https URL
+ * or an uploaded image with data. Anything else returns null.
+ */
+export function getPaymentIconImageSrc(
+  icon: string | undefined
+): string | null {
+  const iconValue = icon?.trim()
+  if (!iconValue) return null
+  return (
+    normalizeHttpIconUrl(iconValue) ??
+    (UPLOADED_ICON_DATA_URL.test(iconValue) ? iconValue : null)
+  )
+}
+
+/**
  * Get payment method icon component
  *
- * When icon is provided, render a safe http(s) image URL or resolve it as a
- * react-icons component name. Invalid configured icons intentionally render
- * nothing instead of falling back to the payment type.
+ * When icon is provided, render a safe https or uploaded image, or resolve it
+ * as a react-icons component name. Invalid configured icons intentionally
+ * render nothing instead of falling back to the payment type. Without one, a
+ * NOWPayments coin with a built-in logo shows that logo with its chain badge.
  */
 export function getPaymentIcon(
   paymentType: string | undefined,
   className: string = 'h-4 w-4',
   icon?: string,
-  altName?: string
+  altName?: string,
+  payCurrency?: string
 ): ReactNode {
   const iconValue = icon?.trim()
-  const safeIconUrl = normalizeHttpIconUrl(iconValue)
+  const safeIconUrl = getPaymentIconImageSrc(iconValue)
   if (safeIconUrl) {
     return (
       <img
@@ -90,6 +117,30 @@ export function getPaymentIcon(
         className={className}
         title={altName || paymentType || iconValue}
       />
+    )
+  }
+
+  const coinIcon =
+    paymentType === PAYMENT_TYPES.NOWPAYMENTS
+      ? getNowPaymentsCurrencyIcon(payCurrency)
+      : null
+  if (coinIcon) {
+    return (
+      <span className={cn('relative inline-flex shrink-0', className)}>
+        <img
+          src={coinIcon.token}
+          alt={altName || payCurrency}
+          className='h-full w-full rounded-full'
+        />
+        {coinIcon.network && (
+          <img
+            src={coinIcon.network}
+            alt=''
+            aria-hidden='true'
+            className='ring-background absolute -right-[15%] -bottom-[15%] h-1/2 w-1/2 rounded-full ring-2'
+          />
+        )}
+      </span>
     )
   }
 
@@ -153,6 +204,13 @@ export function getPaymentIcon(
             className='hidden h-full w-full object-contain dark:block'
           />
         </span>
+      )
+    case PAYMENT_TYPES.NOWPAYMENTS:
+      return (
+        <Bitcoin
+          className={className}
+          style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.NOWPAYMENTS] }}
+        />
       )
     default:
       return <CreditCard className={className} />

@@ -41,8 +41,10 @@ import {
   formatCurrency,
   getDiscountLabel,
   getPaymentIcon,
+  getPaymentMethodKey,
   getMinTopupAmount,
   calculatePresetPricing,
+  isNowPaymentsPayment,
 } from '../lib'
 import type {
   PaymentMethod,
@@ -70,6 +72,7 @@ interface RechargeFormCardProps {
   redeeming: boolean
   topupLink?: string
   loading?: boolean
+  paymentCurrency?: string
   priceRatio?: number
   usdExchangeRate?: number
   onOpenBilling?: () => void
@@ -100,6 +103,7 @@ export function RechargeFormCard({
   redeeming,
   topupLink,
   loading,
+  paymentCurrency,
   priceRatio = 1,
   usdExchangeRate = 1,
   onOpenBilling,
@@ -134,7 +138,8 @@ export function RechargeFormCard({
     topupInfo?.enable_online_topup ||
     topupInfo?.enable_stripe_topup ||
     enableWaffoTopup ||
-    enableWaffoPancakeTopup
+    enableWaffoPancakeTopup ||
+    topupInfo?.enable_nowpayments_topup
   const hasAnyTopup = hasConfigurableTopup || enableCreemTopup
   const hasStandardPaymentMethods =
     Array.isArray(topupInfo?.pay_methods) && topupInfo.pay_methods.length > 0
@@ -142,6 +147,21 @@ export function RechargeFormCard({
     Array.isArray(waffoPayMethods) && waffoPayMethods.length > 0
   const minTopup = getMinTopupAmount(topupInfo)
   const redemptionEnabled = topupInfo?.enable_redemption !== false
+  // Each configured NOWPayments coin gets its own button, so the invoice
+  // opens on that coin and chain.
+  const nowPaymentsCurrencies = topupInfo?.nowpayments_pay_currencies ?? []
+  const paymentButtons: PaymentMethod[] = (
+    topupInfo?.pay_methods ?? []
+  ).flatMap((method) =>
+    isNowPaymentsPayment(method.type) && nowPaymentsCurrencies.length > 0
+      ? nowPaymentsCurrencies.map((currency) => ({
+          ...method,
+          name: currency.name,
+          icon: currency.icon,
+          pay_currency: currency.code,
+        }))
+      : [method]
+  )
 
   if (loading) {
     return (
@@ -271,8 +291,14 @@ export function RechargeFormCard({
                                 t={t}
                                 i18nKey='Pay {{amount}} <savings>• Save {{saved}}</savings>'
                                 values={{
-                                  amount: formatCurrency(actualPrice),
-                                  saved: formatCurrency(savedAmount),
+                                  amount: formatCurrency(
+                                    actualPrice,
+                                    paymentCurrency
+                                  ),
+                                  saved: formatCurrency(
+                                    savedAmount,
+                                    paymentCurrency
+                                  ),
                                 }}
                                 components={{
                                   savings: <span className='text-green-600' />,
@@ -280,7 +306,10 @@ export function RechargeFormCard({
                               />
                             ) : (
                               t('Pay {{amount}}', {
-                                amount: formatCurrency(actualPrice),
+                                amount: formatCurrency(
+                                  actualPrice,
+                                  paymentCurrency
+                                ),
                               })
                             )}
                           </div>
@@ -316,7 +345,7 @@ export function RechargeFormCard({
                       <Skeleton className='h-5 w-16' />
                     ) : (
                       <span className='text-sm font-semibold'>
-                        {formatCurrency(paymentAmount)}
+                        {formatCurrency(paymentAmount, paymentCurrency)}
                       </span>
                     )}
                   </div>
@@ -329,7 +358,8 @@ export function RechargeFormCard({
                 </Label>
                 {hasStandardPaymentMethods ? (
                   <div className='grid grid-cols-2 gap-1.5 sm:gap-3 lg:grid-cols-3'>
-                    {topupInfo?.pay_methods?.map((method) => {
+                    {paymentButtons.map((method) => {
+                      const methodKey = getPaymentMethodKey(method)
                       const minTopup = Math.max(
                         method.min_topup || 0,
                         getMinTopupAmount(topupInfo)
@@ -346,7 +376,7 @@ export function RechargeFormCard({
 
                       const button = (
                         <Button
-                          key={method.type}
+                          key={methodKey}
                           variant='outline'
                           onClick={() => onPaymentMethodSelect(method)}
                           disabled={disabled || !!paymentLoading}
@@ -358,14 +388,17 @@ export function RechargeFormCard({
                           }
                           className='min-h-14 min-w-0 justify-start gap-2 rounded-lg px-3 py-2 text-left'
                         >
-                          {paymentLoading === method.type ? (
+                          {paymentLoading === methodKey ? (
                             <Loader2 className='h-4 w-4 animate-spin' />
                           ) : (
                             getPaymentIcon(
                               method.type,
-                              'h-4 w-4',
+                              // Coin logos carry a chain badge that needs
+                              // the larger size to stay legible.
+                              method.pay_currency ? 'h-6 w-6' : 'h-4 w-4',
                               method.icon,
-                              method.name
+                              method.name,
+                              method.pay_currency
                             )
                           )}
                           <span className='flex min-w-0 flex-col items-start gap-0.5'>
@@ -382,7 +415,7 @@ export function RechargeFormCard({
                       )
 
                       return disabled ? (
-                        <TooltipProvider key={method.type}>
+                        <TooltipProvider key={methodKey}>
                           <Tooltip>
                             <TooltipTrigger render={button} />
                             <TooltipContent>{disabledReason}</TooltipContent>

@@ -95,6 +95,37 @@ func Marshal(v any) ([]byte, error) {
 	return kitutil.Marshal(v)
 }
 
+// UnmarshalUseNumber reads one JSON value like DecodeJsonBody, but numbers that
+// land in interface values become json.Number, so encoding the result again
+// reproduces each number's original literal instead of a float64 rendering.
+func UnmarshalUseNumber(data []byte, v any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(v); err != nil {
+		return err
+	}
+	var extra struct{}
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err != nil {
+			return err
+		}
+		return errors.New("multiple JSON values in input")
+	}
+	return nil
+}
+
+// MarshalUnescapedHTML is Marshal without escaping <, > and &, which matches
+// the compact output of JavaScript's JSON.stringify for the same value.
+func MarshalUnescapedHTML(v any) ([]byte, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
+}
+
 func IndentJson(data []byte) ([]byte, error) {
 	var buffer bytes.Buffer
 	if err := json.Indent(&buffer, data, "", "  "); err != nil {

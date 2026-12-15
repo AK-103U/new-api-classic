@@ -45,6 +45,9 @@ export type CreemPaymentResponse = ApiResponse<{ checkout_url: string }>
 export type WaffoPaymentResponse = ApiResponse<
   { payment_url?: string } | string
 >
+export type HostedCheckoutPaymentResponse = ApiResponse<
+  { checkout_url?: string; order_id?: string } | string
+>
 export type WaffoPancakePaymentResponse = ApiResponse<
   | {
       checkout_url?: string
@@ -100,6 +103,23 @@ export interface PaymentMethod {
   min_topup?: number
   /** Optional react-icons component name or safe icon URL */
   icon?: string
+  /**
+   * NOWPayments coin ticker chosen in the wallet. The invoice created for this
+   * selection accepts only that coin.
+   */
+  pay_currency?: string
+}
+
+/**
+ * A coin the administrator offers for NOWPayments
+ */
+export interface NowPaymentsPayCurrency {
+  /** Display name, e.g. USDT (BEP-20) */
+  name: string
+  /** NOWPayments ticker, e.g. usdtbsc */
+  code: string
+  /** Optional uploaded icon (data URL) or https URL */
+  icon?: string
 }
 
 /**
@@ -150,6 +170,15 @@ export interface TopupInfo {
   enable_waffo_pancake_topup?: boolean
   /** Minimum topup amount for Waffo Pancake */
   waffo_pancake_min_topup?: number
+  /** Whether NOWPayments crypto topup is enabled */
+  enable_nowpayments_topup?: boolean
+  /** Minimum topup amount for NOWPayments */
+  nowpayments_min_topup?: number
+  /** Unit price including the top-up group ratio, before preset discounts. */
+  nowpayments_unit_price?: number
+  nowpayments_price_currency?: string
+  /** Coins offered for NOWPayments; empty lets the customer choose on the invoice page */
+  nowpayments_pay_currencies?: NowPaymentsPayCurrency[]
   /** Whether redemption code usage is enabled */
   enable_redemption?: boolean
   /** Whether compliance confirmation has been completed */
@@ -194,6 +223,16 @@ export interface WaffoPaymentRequest {
   amount: number
   /** Optional server-side Waffo payment method index */
   pay_method_index?: number
+}
+
+/**
+ * Hosted checkout payment request parameters (NOWPayments)
+ */
+export interface HostedCheckoutPaymentRequest {
+  /** Topup amount */
+  amount: number
+  /** NOWPayments coin ticker the invoice is locked to */
+  pay_currency?: string
 }
 
 /**

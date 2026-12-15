@@ -128,6 +128,16 @@ func InitOptionMap() {
 	common.OptionMap["WaffoPancakeMinTopUp"] = strconv.Itoa(setting.WaffoPancakeMinTopUp)
 	common.OptionMap["WaffoPancakeStoreID"] = setting.WaffoPancakeStoreID
 	common.OptionMap["WaffoPancakeProductID"] = setting.WaffoPancakeProductID
+	common.OptionMap["NowPaymentsEnabled"] = strconv.FormatBool(setting.NowPaymentsEnabled)
+	common.OptionMap["NowPaymentsApiKey"] = setting.NowPaymentsApiKey
+	common.OptionMap["NowPaymentsIpnSecret"] = setting.NowPaymentsIpnSecret
+	common.OptionMap["NowPaymentsSandbox"] = strconv.FormatBool(setting.NowPaymentsSandbox)
+	common.OptionMap["NowPaymentsPriceCurrency"] = setting.NowPaymentsPriceCurrency
+	common.OptionMap["NowPaymentsReturnUrl"] = setting.NowPaymentsReturnUrl
+	common.OptionMap["NowPaymentsUnitPrice"] = strconv.FormatFloat(setting.NowPaymentsUnitPrice, 'f', -1, 64)
+	common.OptionMap["NowPaymentsMinTopUp"] = strconv.Itoa(setting.NowPaymentsMinTopUp)
+	common.OptionMap["NowPaymentsOrderExpireMinutes"] = strconv.Itoa(setting.NowPaymentsOrderExpireMinutes)
+	common.OptionMap["NowPaymentsPayCurrencies"] = "[]"
 	common.OptionMap["TopupGroupRatio"] = common.TopupGroupRatio2JSONString()
 	common.OptionMap["Chats"] = setting.Chats2JsonString()
 	common.OptionMap["AutoGroups"] = setting.AutoGroups2JsonString()
@@ -287,6 +297,13 @@ func validateOptionValue(key string, value string) error {
 	}
 	if key == ratio_setting.GroupDisplayOptionKey {
 		return ratio_setting.ValidateGroupDisplayJSON(value)
+	}
+	if key == "NowPaymentsPayCurrencies" {
+		_, err := setting.ParseNowPaymentsPayCurrencies(value)
+		return err
+	}
+	if key == "NowPaymentsOrderExpireMinutes" {
+		return setting.ValidateNowPaymentsOrderExpireMinutes(value)
 	}
 	return nil
 }
@@ -616,6 +633,26 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.WaffoPancakeUnitPrice, _ = strconv.ParseFloat(value, 64)
 	case "WaffoPancakeMinTopUp":
 		setting.WaffoPancakeMinTopUp, _ = strconv.Atoi(value)
+	case "NowPaymentsEnabled":
+		setting.NowPaymentsEnabled = value == "true"
+	case "NowPaymentsApiKey":
+		setting.NowPaymentsApiKey = value
+	case "NowPaymentsIpnSecret":
+		setting.NowPaymentsIpnSecret = value
+	case "NowPaymentsSandbox":
+		setting.NowPaymentsSandbox = value == "true"
+	case "NowPaymentsPriceCurrency":
+		setting.NowPaymentsPriceCurrency = value
+	case "NowPaymentsReturnUrl":
+		setting.NowPaymentsReturnUrl = value
+	case "NowPaymentsUnitPrice":
+		setting.NowPaymentsUnitPrice, _ = strconv.ParseFloat(value, 64)
+	case "NowPaymentsMinTopUp":
+		setting.NowPaymentsMinTopUp, _ = strconv.Atoi(value)
+	case "NowPaymentsOrderExpireMinutes":
+		setting.NowPaymentsOrderExpireMinutes, _ = strconv.Atoi(value)
+	case "NowPaymentsPayCurrencies":
+		setting.NowPaymentsPayCurrencies, err = setting.ParseNowPaymentsPayCurrencies(value)
 	case "TopupGroupRatio":
 		err = common.UpdateTopupGroupRatioByJSONString(value)
 	case "GitHubClientId":

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { toast } from 'sonner'
 
 import { handleServerError } from '@/lib/handle-server-error'
@@ -27,14 +27,17 @@ import {
   calculateStripeAmount,
   calculateWaffoAmount,
   calculateWaffoPancakeAmount,
+  calculateNowPaymentsAmount,
   requestPayment,
   requestStripePayment,
   isApiSuccess,
 } from '../api'
 import {
+  getPaymentErrorTranslation,
   isStripePayment,
   isWaffoPayment,
   isWaffoPancakePayment,
+  isNowPaymentsPayment,
   submitPaymentForm,
 } from '../lib'
 import type { AmountRequest, AmountResponse } from '../types'
@@ -50,6 +53,7 @@ export interface PaymentAmountCalculators {
   stripe: AmountCalculator
   waffo: AmountCalculator
   waffoPancake: AmountCalculator
+  nowPayments: AmountCalculator
 }
 
 const defaultPaymentAmountCalculators: PaymentAmountCalculators = {
@@ -57,6 +61,7 @@ const defaultPaymentAmountCalculators: PaymentAmountCalculators = {
   stripe: calculateStripeAmount,
   waffo: calculateWaffoAmount,
   waffoPancake: calculateWaffoPancakeAmount,
+  nowPayments: calculateNowPaymentsAmount,
 }
 
 export async function requestPaymentAmount(
@@ -71,14 +76,21 @@ export async function requestPaymentAmount(
     calculator = calculators.waffo
   } else if (isWaffoPancakePayment(paymentType)) {
     calculator = calculators.waffoPancake
+  } else if (isNowPaymentsPayment(paymentType)) {
+    calculator = calculators.nowPayments
   }
 
   const response = await calculator({ amount: topupAmount })
-  if (!isApiSuccess(response) || !response.data) {
-    return 0
+  const amount = Number(response.data)
+  if (!isApiSuccess(response) || !Number.isFinite(amount) || amount <= 0) {
+    throw new Error(
+      getPaymentErrorTranslation(response) ??
+        (response.message === 'error' && response.data
+          ? response.data
+          : i18next.t('Payment request failed'))
+    )
   }
-
-  return Number.parseFloat(response.data)
+  return amount
 }
 
 export function usePayment() {
@@ -86,22 +98,28 @@ export function usePayment() {
   const [calculating, setCalculating] = useState(false)
   const [processing, setProcessing] = useState(false)
 
-  // Calculate payment amount
+  const latestQuote = useRef(0)
   const calculatePaymentAmount = useCallback(
-    async (topupAmount: number, paymentType: string) => {
+    async (topupAmount: number, paymentType: string, reportError = false) => {
+      const requestId = ++latestQuote.current
       try {
         setCalculating(true)
         const calculatedAmount = await requestPaymentAmount(
           topupAmount,
           paymentType
         )
+        if (requestId !== latestQuote.current) return 0
         setAmount(calculatedAmount)
         return calculatedAmount
-      } catch {
+      } catch (error) {
+        if (requestId !== latestQuote.current) return 0
         setAmount(0)
+        if (reportError) {
+          handleServerError(error, i18next.t('Payment request failed'))
+        }
         return 0
       } finally {
-        setCalculating(false)
+        if (requestId === latestQuote.current) setCalculating(false)
       }
     },
     []

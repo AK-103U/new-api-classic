@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"math"
 	"strings"
 
 	"github.com/QuantumNous/new-api/setting"
@@ -90,6 +91,20 @@ func isWaffoPancakeWebhookConfigured() bool {
 
 func isWaffoPancakeWebhookEnabled() bool {
 	return isWaffoPancakeTopUpEnabled()
+}
+
+func isNowPaymentsTopUpEnabled() bool {
+	return setting.NowPaymentsEnabled && isNowPaymentsWebhookEnabled() &&
+		strings.TrimSpace(setting.NowPaymentsApiKey) != "" &&
+		setting.NowPaymentsMinTopUp > 0 && setting.NowPaymentsUnitPrice > 0 &&
+		!math.IsInf(setting.NowPaymentsUnitPrice, 0) && strings.TrimSpace(setting.NowPaymentsPriceCurrency) != ""
+}
+
+// Pausing new orders, or clearing the API key while rotating it, must not
+// strand payments on previously issued invoices. Verifying an IPN needs only
+// the IPN secret; the API key is needed only to create invoices.
+func isNowPaymentsWebhookEnabled() bool {
+	return isPaymentComplianceConfirmed() && strings.TrimSpace(setting.NowPaymentsIpnSecret) != ""
 }
 
 func isEpayTopUpEnabled() bool {

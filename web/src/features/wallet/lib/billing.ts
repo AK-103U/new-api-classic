@@ -19,7 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import type { StatusBadgeProps } from '@/components/status-badge'
 import { formatTimestampToDate } from '@/lib/format'
 
-import type { TopupStatus } from '../types'
+import type { TopupRecord, TopupStatus } from '../types'
+import { isNowPaymentsPayment } from './payment'
 
 // ============================================================================
 // Billing Utility Functions
@@ -56,6 +57,20 @@ export function getStatusConfig(status: TopupStatus): StatusConfig {
 }
 
 /**
+ * Whether an administrator may complete the order by hand. Mirrors
+ * model.ManualCompleteTopUp: pending orders, plus NOWPayments orders the
+ * wallet expired, since their invoice stays payable on NOWPayments.
+ */
+export function canCompleteTopupManually(
+  record: Pick<TopupRecord, 'status' | 'payment_method'>
+): boolean {
+  if (record.status === 'pending') return true
+  return (
+    record.status === 'expired' && isNowPaymentsPayment(record.payment_method)
+  )
+}
+
+/**
  * Payment method display names
  */
 export const PAYMENT_METHOD_NAMES: Record<string, string> = {
@@ -63,6 +78,7 @@ export const PAYMENT_METHOD_NAMES: Record<string, string> = {
   alipay: 'Alipay',
   wxpay: 'WeChat Pay',
   waffo: 'Waffo',
+  nowpayments: 'NOWPayments',
 }
 
 /**

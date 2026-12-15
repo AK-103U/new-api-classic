@@ -357,6 +357,16 @@ export type BillingSettings = {
   // section (saved via /api/option/waffo-pancake/save).
   WaffoPancakeStoreID: string
   WaffoPancakeProductID: string
+  NowPaymentsEnabled: boolean
+  NowPaymentsApiKey: string
+  NowPaymentsIpnSecret: string
+  NowPaymentsSandbox: boolean
+  NowPaymentsPriceCurrency: string
+  NowPaymentsUnitPrice: number
+  NowPaymentsMinTopUp: number
+  NowPaymentsOrderExpireMinutes: number
+  NowPaymentsReturnUrl: string
+  NowPaymentsPayCurrencies: string
   'checkin_setting.enabled': boolean
   'checkin_setting.min_quota': number
   'checkin_setting.max_quota': number

@@ -351,3 +351,25 @@ it('shows loading placeholders without displaying stale log fields', () => {
     screen.queryByRole('button', { name: /^Model:/ })
   ).not.toBeInTheDocument()
 })
+
+it('labels a no-output upstream failure apart from other errors', () => {
+  const errorLog = { ...log, type: 5, quota: 0, content: 'status_code=500' }
+  renderLogs({
+    logs: [
+      { ...errorLog, id: 11 },
+      {
+        ...errorLog,
+        id: 12,
+        content: 'status_code=400, Invalid signature',
+        other: JSON.stringify({ empty_failure: true }),
+      },
+    ],
+  })
+  // Count the card badges only; the embedded Classic details cell repeats the
+  // type in a desktop-only prefix.
+  const badgeLabels = screen
+    .getAllByText(/^(Error|No-output failure)$/)
+    .filter((label) => label.closest('[data-slot="status-badge"]'))
+    .map((label) => label.textContent)
+  expect(badgeLabels).toEqual(['Error', 'No-output failure'])
+})

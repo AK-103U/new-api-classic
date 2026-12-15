@@ -19,9 +19,11 @@ func setupGroupIconTestDB(t *testing.T) {
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "_"))
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
+	previousDB := DB
 	DB = db
 	require.NoError(t, db.AutoMigrate(&GroupIcon{}))
 	t.Cleanup(func() {
+		DB = previousDB
 		sqlDB, closeErr := db.DB()
 		if closeErr == nil {
 			_ = sqlDB.Close()

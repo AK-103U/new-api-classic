@@ -19,8 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 import { describe, expect, test } from 'vitest'
 
 import { PAYMENT_TYPES } from '../constants'
+import type { TopupInfo } from '../types'
 import {
   dispatchSelectedPayment,
+  getMinTopupAmount,
+  isNowPaymentsPayment,
   isStripePayment,
   isWaffoPayment,
   isWaffoPancakePayment,
@@ -33,6 +36,8 @@ describe('payment type classification', () => {
     expect(isWaffoPancakePayment(PAYMENT_TYPES.WAFFO_PANCAKE)).toBe(true)
     expect(isWaffoPancakePayment(PAYMENT_TYPES.WAFFO)).toBe(false)
     expect(isStripePayment(PAYMENT_TYPES.STRIPE)).toBe(true)
+    expect(isNowPaymentsPayment(PAYMENT_TYPES.NOWPAYMENTS)).toBe(true)
+    expect(isNowPaymentsPayment(PAYMENT_TYPES.WAFFO_PANCAKE)).toBe(false)
   })
 })
 
@@ -56,11 +61,49 @@ describe('payment dispatch', () => {
           calls.push('pancake')
           return false
         },
+        nowPayments: async () => {
+          calls.push('nowpayments')
+          return false
+        },
       }
     )
 
     expect(success).toBe(true)
     expect(calls).toEqual(['waffo:120:3'])
+  })
+
+  test('sends a NOWPayments coin selection to its hosted checkout with that coin, not the epay form', async () => {
+    const calls: string[] = []
+    const success = await dispatchSelectedPayment(
+      {
+        name: 'USDT (BEP-20)',
+        type: PAYMENT_TYPES.NOWPAYMENTS,
+        pay_currency: 'usdtbsc',
+      },
+      25,
+      null,
+      {
+        regular: async () => {
+          calls.push('regular')
+          return false
+        },
+        waffo: async () => {
+          calls.push('waffo')
+          return false
+        },
+        waffoPancake: async () => {
+          calls.push('pancake')
+          return false
+        },
+        nowPayments: async (amount, payCurrency) => {
+          calls.push(`nowpayments:${amount}:${payCurrency}`)
+          return true
+        },
+      }
+    )
+
+    expect(success).toBe(true)
+    expect(calls).toEqual(['nowpayments:25:usdtbsc'])
   })
 
   test('does not create a Waffo order without a selected method index', async () => {
@@ -76,10 +119,29 @@ describe('payment dispatch', () => {
           return true
         },
         waffoPancake: async () => false,
+        nowPayments: async () => false,
       }
     )
 
     expect(success).toBe(false)
     expect(called).toBe(false)
+  })
+})
+
+describe('minimum top-up amount', () => {
+  test('uses the NOWPayments minimum when NOWPayments is the only gateway', () => {
+    const topupInfo: TopupInfo = {
+      enable_online_topup: false,
+      enable_stripe_topup: false,
+      pay_methods: [{ name: 'NOWPayments', type: PAYMENT_TYPES.NOWPAYMENTS }],
+      min_topup: 1,
+      stripe_min_topup: 1,
+      amount_options: [],
+      discount: {},
+      enable_nowpayments_topup: true,
+      nowpayments_min_topup: 20,
+    }
+
+    expect(getMinTopupAmount(topupInfo)).toBe(20)
   })
 })

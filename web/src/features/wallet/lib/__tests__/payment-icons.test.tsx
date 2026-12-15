@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import { render, screen } from '@testing-library/react'
 import { expect, test } from 'vitest'
 
+import btcLogo from '@/assets/crypto-icons/tokens/btc.svg'
+
 import { PAYMENT_ICON_COLORS, PAYMENT_TYPES } from '../../constants'
 import { getPaymentIcon } from '../ui'
 
@@ -48,3 +50,61 @@ test('an admin-configured Simple Icon still resolves through the lazy icon loade
   const title = await screen.findByTitle('Configured Alipay')
   expect(title.closest('svg')).toHaveClass('h-4', 'w-4')
 })
+
+test('an uploaded coin icon stored as an image data URL renders as that image', () => {
+  const icon = 'data:image/png;base64,iVBORw0KGgo='
+  render(getPaymentIcon(PAYMENT_TYPES.NOWPAYMENTS, 'h-4 w-4', icon, 'USDT'))
+  expect(screen.getByRole('img', { name: 'USDT' })).toHaveAttribute('src', icon)
+})
+
+test('a data URL that is not an uploaded image type is never used as an image source', () => {
+  const { container } = render(
+    getPaymentIcon(
+      PAYMENT_TYPES.NOWPAYMENTS,
+      'h-4 w-4',
+      'data:text/html;base64,PHNjcmlwdD4=',
+      'USDT'
+    )
+  )
+  expect(container.querySelector('img')).toBeNull()
+})
+
+test('a native NOWPayments coin shows its built-in logo without a chain badge', () => {
+  const { container } = render(
+    getPaymentIcon(PAYMENT_TYPES.NOWPAYMENTS, 'h-6 w-6', '', 'Bitcoin', 'btc')
+  )
+  expect(screen.getByRole('img', { name: 'Bitcoin' })).toHaveAttribute(
+    'src',
+    btcLogo
+  )
+  expect(container.querySelectorAll('img')).toHaveLength(1)
+})
+
+test('an admin-uploaded coin icon replaces the built-in logo and chain badge', () => {
+  const icon = 'data:image/png;base64,iVBORw0KGgo='
+  const { container } = render(
+    getPaymentIcon(
+      PAYMENT_TYPES.NOWPAYMENTS,
+      'h-6 w-6',
+      icon,
+      'USDT (BEP-20)',
+      'usdtbsc'
+    )
+  )
+  expect(screen.getByRole('img', { name: 'USDT (BEP-20)' })).toHaveAttribute(
+    'src',
+    icon
+  )
+  expect(container.querySelectorAll('img')).toHaveLength(1)
+})
+
+test.each(['xmr', 'constructor'])(
+  'a coin code without a built-in logo (%s) falls back to the NOWPayments icon',
+  (code) => {
+    const { container } = render(
+      getPaymentIcon(PAYMENT_TYPES.NOWPAYMENTS, 'h-6 w-6', '', 'Coin', code)
+    )
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('svg')).toHaveClass('h-6', 'w-6')
+  }
+)
