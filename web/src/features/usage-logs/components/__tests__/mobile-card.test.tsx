@@ -365,6 +365,11 @@ it('labels a no-output upstream failure apart from other errors', () => {
       },
     ],
   })
-  expect(screen.getAllByText('Error')).toHaveLength(1)
-  expect(screen.getAllByText('No-output failure')).toHaveLength(1)
+  // Count the card badges only; the embedded Classic details cell repeats the
+  // type in a desktop-only prefix.
+  const badgeLabels = screen
+    .getAllByText(/^(Error|No-output failure)$/)
+    .filter((label) => label.closest('[data-slot="status-badge"]'))
+    .map((label) => label.textContent)
+  expect(badgeLabels).toEqual(['Error', 'No-output failure'])
 })

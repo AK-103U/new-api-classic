@@ -344,9 +344,21 @@ function buildTypeDetailSegments(
 }
 
 /**
- * Classic Semi UI pill tag for Log Type
+ * Classic Semi UI pill tag for Log Type. A no-output upstream failure gets
+ * its own tag whatever the log type, matching the row tint and the mobile card.
  */
-function renderClassicTypeTag(type: number, t: (k: string) => string) {
+function renderClassicTypeTag(
+  type: number,
+  other: LogOtherData | null,
+  t: (k: string) => string
+) {
+  if (other?.empty_failure) {
+    return (
+      <span className='inline-flex items-center justify-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-normal whitespace-nowrap text-amber-700 shadow-2xs dark:bg-amber-950/40 dark:text-amber-300'>
+        {t('No-output failure')}
+      </span>
+    )
+  }
   switch (type) {
     case 1:
       return (
@@ -932,7 +944,7 @@ export function useCommonLogsColumns(
               data-slot='log-type-prefix'
               className='hidden shrink-0 min-[641px]:inline-flex'
             >
-              {renderClassicTypeTag(log.type, t)}
+              {renderClassicTypeTag(log.type, other, t)}
             </span>
             <Button
               type='button'

@@ -144,10 +144,12 @@ test.each([
   { type: 5, label: 'Error' },
   { type: 6, label: 'Refund' },
   { type: 0, label: 'Unknown' },
+  { type: 5, label: 'No-output failure', other: { empty_failure: true } },
+  { type: 2, label: 'No-output failure', other: { empty_failure: true } },
 ])(
-  'places $label before the details without adding it to the details button',
-  ({ type, label }) => {
-    renderColumns({ type })
+  'places $label before the details without adding it to the details button (type $type)',
+  ({ type, label, other }) => {
+    renderColumns(other ? { type, other: JSON.stringify(other) } : { type })
     const cell = screen.getByTestId('content')
     const prefix = within(cell).getByText(label)
     const button = within(cell).getByRole('button')
